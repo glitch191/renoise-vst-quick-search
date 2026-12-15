@@ -86,6 +86,50 @@ function M.build(effect_infos, instrument_infos, usage, preferred_format, option
   return records
 end
 
+-- Split a folded name into text and number parts: "eq 10" -> "eq ", 10.
+local function natural_parts(text)
+  local parts = {}
+  for chunk, digits in text:gmatch("(%D*)(%d*)") do
+    if chunk ~= "" then
+      parts[#parts + 1] = chunk
+    end
+    if digits ~= "" then
+      parts[#parts + 1] = tonumber(digits)
+    end
+  end
+  return parts
+end
+
+--[[
+  Alphanumeric order of two records: by name ignoring case and accents,
+  with numbers compared by value ("EQ 2" before "EQ 10"), then by vendor,
+  then effects before instruments.
+]]
+function M.less(a, b)
+  local pa, pb = natural_parts(names.fold(a.name)), natural_parts(names.fold(b.name))
+  for i = 1, math.min(#pa, #pb) do
+    local x, y = pa[i], pb[i]
+    if x ~= y then
+      if type(x) == type(y) then
+        return x < y
+      end
+      -- A number sorts before text.
+      return type(x) == "number"
+    end
+  end
+  if #pa ~= #pb then
+    return #pa < #pb
+  end
+  if a.name ~= b.name then
+    return a.name < b.name
+  end
+  local va, vb = names.fold(a.vendor or ""), names.fold(b.vendor or "")
+  if va ~= vb then
+    return va < vb
+  end
+  return (a.kind or "") < (b.kind or "")
+end
+
 -- Score of one query word against a folded plugin name, or nil.
 --   100  the name starts with the word        ("tdr" in "tdr kotelnikov")
 --    80  a word of the name starts with it    ("kot" in "tdr kotelnikov")
@@ -125,14 +169,13 @@ local function name_score(name, word)
 end
 
 --[[
-  Records for a query, best first, at most limit of them.
+  Records matching a query, in alphanumeric order of their name, at most
+  limit of them (all when limit is nil).
 
   kind: nil for all plugins, or M.EFFECT or M.INSTRUMENT.
   Every word of the query must match the name (see name_score) or appear in
-  the vendor or kind (score 10). Ties go to favorites, then the most used,
-  then the most recently used, then the name.
-  With an empty query: recently used plugins first, then favorites, then
-  the others by name.
+  the vendor or kind. The scores only decide what matches; the order is
+  always alphanumeric (see M.less), so the list stays predictable.
 ]]
 function M.rank(records, query, limit, kind)
   local tokens = M.tokens(query or "")
@@ -162,26 +205,7 @@ function M.rank(records, query, limit, kind)
   end
 
   table.sort(scored, function(a, b)
-    if a.score ~= b.score then
-      return a.score > b.score
-    end
-    local ra, rb = a.record, b.record
-    if #tokens == 0 and ra.last_used ~= rb.last_used then
-      return ra.last_used > rb.last_used
-    end
-    if ra.is_favorite ~= rb.is_favorite then
-      return ra.is_favorite
-    end
-    if ra.use_count ~= rb.use_count then
-      return ra.use_count > rb.use_count
-    end
-    if ra.last_used ~= rb.last_used then
-      return ra.last_used > rb.last_used
-    end
-    if ra.name ~= rb.name then
-      return names.less(ra.name, rb.name)
-    end
-    return ra.kind < rb.kind
+    return M.less(a.record, b.record)
   end)
 
   local result = {}

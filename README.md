@@ -17,8 +17,9 @@ keys and press Enter:
   contains it, matches its initials ("bh" for Black Hall) or contains its
   letters in order ("blkhl"). Words also match the vendor and the kind
   ("instrument"). Several words must all match.
-- With an empty search, recently used plugins come first. Ties go to
-  Renoise favorites, then to the most used plugins.
+- Plugins are listed in alphanumeric order (numbers by value: "EQ 2" before
+  "EQ 10"). Every match is listed; the list scrolls with the arrow keys,
+  Page Up and Page Down, the mouse wheel or the scroll bar.
 - Ctrl+Enter inserts and keeps the window open with an empty search, to add
   several effects in a row: "comp", Ctrl+Enter, "eq", Ctrl+Enter, "verb",
   Enter. Each effect goes after the previous one, and the window lists what
@@ -113,7 +114,8 @@ again when a song is loaded.
 ## Your data
 
 The tool stores its two options and usage counters (how many times and
-when each plugin was inserted), in:
+when each plugin was inserted; they do not change the order of the list),
+in:
 
 | System  | Location |
 | ------- | -------- |

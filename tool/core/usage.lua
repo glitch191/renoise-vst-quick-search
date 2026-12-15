@@ -2,8 +2,8 @@
   usage.lua
 
   Pure Lua (no Renoise API calls): the user data of the tool: usage
-  counters (to list recent plugins first and to break ties) and on/off
-  settings.
+  counters (kept for later use; they do not change the order of the list)
+  and on/off settings.
 
     {
       version = 1,

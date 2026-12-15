@@ -313,7 +313,7 @@ check(undo_descriptions[#undo_descriptions] == "Insert Black Hall", "undo descri
 
 -- Load an instrument in an empty slot: no question asked.
 d = open()
-check(#rows(d) >= 1 and rows(d)[1].name == "Black Hall", "the last used plugin comes first")
+check(#rows(d) >= 1 and rows(d)[1].name == "Big Pad Synth", "plugins in alphanumeric order")
 type_text(d, "big pad")
 key(d, "return")
 check(instrument.plugin_properties.loaded_path == "Audio/Generators/VST3/I1", "instrument loaded")
@@ -465,6 +465,47 @@ do
     "third instrument in the slot after")
   check(song.selected_instrument_index == first_slot + 2, "the last loaded slot is selected")
   check(d.visible, "the window is still open")
+  key(d, "esc")
+end
+
+-- A long list: every plugin is reachable, by keys, wheel and scroll bar.
+do
+  for n = 1, 30 do
+    local entry = info(("Audio/Effects/VST3/F%d"):format(n), ("Filler Co: Filler %d"):format(n))
+    effect_infos[#effect_infos + 1] = entry
+    track.available_devices[#track.available_devices + 1] = entry.path
+  end
+  menu_entries["Main Menu:Tools:VST Quick Search:Rescan Plugins"]()
+  d = open()
+  type_text(d, "filler")
+  local shown = rows(d)
+  check(#shown == 10, "ten rows visible")
+  check(shown[1].name == "Filler 1" and shown[2].name == "Filler 2" and shown[10].name == "Filler 10",
+    "numbers in natural order")
+  local list
+  for _, view in ipairs(find_views(d.content, "column")) do
+    if view.mouse_handler then
+      list = view
+    end
+  end
+  check(list ~= nil, "the list handles the mouse wheel")
+  list.mouse_handler({ type = "wheel", direction = "down" })
+  check(rows(d)[1].name == "Filler 4", "the wheel scrolls three rows")
+  local bar = find_views(d.content, "scrollbar")[1]
+  check(bar and bar.max == 30 and bar.value == 3 and bar.active, "the scroll bar follows")
+  bar.notifier(20)
+  check(rows(d)[10].name == "Filler 30", "the scroll bar reaches the last plugin")
+  local selected_name
+  for _, row in ipairs(rows(d)) do
+    if row.selected then
+      selected_name = row.name
+    end
+  end
+  check(selected_name == "Filler 21", "the selection stays visible after scrolling")
+  for _ = 1, 3 do
+    key(d, "next")
+  end
+  check(rows(d)[10].selected and rows(d)[10].name == "Filler 30", "Page Down reaches the end")
   key(d, "esc")
 end
 

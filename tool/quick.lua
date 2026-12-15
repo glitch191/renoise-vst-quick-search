@@ -15,7 +15,9 @@
 
   Renoise text fields report their text only when editing ends, so the
   typed text is caught by the window's key handler and shown in a text
-  view. With nothing typed, recently used plugins come first.
+  view. Plugins are listed in alphanumeric order; every match is listed,
+  and the list scrolls with the arrow keys, the mouse wheel or the
+  scroll bar.
 
   Renoise views grow to fit their text and never shrink back: every text is
   shortened to the width of its view, and the selected row is shown with
@@ -34,7 +36,8 @@ local W_TOTAL = W_NAME + W_KIND + W_VENDOR
 local W_LABEL = 60
 local BUTTON_PADDING = 22
 local TEXT_PADDING = 4
-local LIMIT = 60
+local SCROLLBAR_WIDTH = 16
+local WHEEL_STEP = 3
 
 -- Tab cycles through these filters.
 local FILTERS = {
@@ -47,6 +50,7 @@ local app
 local dialog
 local views, rows = {}, {}
 local state = { query = "", filter = 1, results = {}, selected = 1, offset = 0, added = {} }
+local updating = false
 
 local function set_fitted(view, text, width, tooltip, font)
   local shown, shortened = textfit.fit(text, width, font)
@@ -85,8 +89,23 @@ local function status_text()
   return ("%s. %d %s."):format(filter, count, count == 1 and "match" or "matches")
 end
 
+local function update_scrollbar()
+  local bar = views.scrollbar
+  if not bar then
+    return
+  end
+  updating = true
+  bar.value = 0
+  bar.max = math.max(#state.results, ROWS)
+  bar.pagestep = ROWS
+  bar.value = state.offset
+  bar.active = #state.results > ROWS
+  updating = false
+end
+
 local function redraw()
   clamp()
+  update_scrollbar()
   set_fitted(views.query, state.query .. "_", W_TOTAL - W_LABEL - TEXT_PADDING, "", "big")
   set_fitted(views.status, status_text(), W_TOTAL - TEXT_PADDING)
   local current = state.results[state.selected]
@@ -116,7 +135,7 @@ local function redraw()
 end
 
 local function update_results(keep_key)
-  state.results = rank.rank(app.records, state.query, LIMIT, FILTERS[state.filter].kind)
+  state.results = rank.rank(app.records, state.query, nil, FILTERS[state.filter].kind)
   state.selected = 1
   state.offset = 0
   if keep_key then
@@ -142,6 +161,19 @@ local function insert(record, options, keep_open)
   elseif dialog and dialog.visible then
     dialog:close()
   end
+end
+
+-- Scroll the list by delta rows (mouse wheel, scroll bar). The selection
+-- moves along only when it would leave the visible rows.
+local function scroll_to(offset)
+  local count = #state.results
+  state.offset = math.max(0, math.min(offset, math.max(0, count - ROWS)))
+  if state.selected <= state.offset then
+    state.selected = state.offset + 1
+  elseif state.selected > state.offset + ROWS then
+    state.selected = state.offset + ROWS
+  end
+  redraw()
 end
 
 local function drop_last_char(text)
@@ -201,8 +233,33 @@ local function build_content()
   views.query = vb:text { text = "_", font = "big", width = W_TOTAL - W_LABEL }
   views.status = vb:text { text = "", style = "disabled", width = W_TOTAL }
   views.target = vb:text { text = "", width = W_TOTAL }
+  views.scrollbar = vb:scrollbar {
+    width = SCROLLBAR_WIDTH,
+    height = ROWS * (VB.DEFAULT_CONTROL_HEIGHT + 1),
+    min = 0, max = ROWS, pagestep = ROWS, step = 1, value = 0,
+    notifier = function(value)
+      if not updating then
+        scroll_to(value)
+      end
+    end,
+  }
 
-  local list = vb:column { spacing = 1 }
+  -- The list scrolls with the mouse wheel; clicks still reach the buttons.
+  local list = vb:column {
+    spacing = 1,
+    mouse_events = { "wheel" },
+    mouse_handler = function(event)
+      if event.type == "wheel" then
+        if event.direction == "up" then
+          scroll_to(state.offset - WHEEL_STEP)
+        elseif event.direction == "down" then
+          scroll_to(state.offset + WHEEL_STEP)
+        end
+        return nil
+      end
+      return event
+    end,
+  }
   for i = 1, ROWS do
     local row = {}
     row.name = vb:button {
@@ -223,7 +280,13 @@ local function build_content()
     vb:row { vb:text { text = "Search", width = W_LABEL }, views.query },
     views.status,
     views.target,
-    vb:column { background = "group", margin = VB.DEFAULT_CONTROL_MARGIN, list },
+    vb:row {
+      background = "group",
+      margin = VB.DEFAULT_CONTROL_MARGIN,
+      spacing = VB.DEFAULT_CONTROL_SPACING,
+      list,
+      views.scrollbar,
+    },
     vb:text {
       text = "Enter: insert. Ctrl+Enter: insert, stay open. Shift+Enter: new slot. Tab: filter.",
       style = "disabled",

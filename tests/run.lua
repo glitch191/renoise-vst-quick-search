@@ -113,17 +113,24 @@ local function first(query, kind)
   return result and (result.name .. "/" .. result.kind)
 end
 
-equal(first("kote"), "Kote Leveler/Effect", "name prefix wins over word prefix")
+equal(first("kote"), "Kote Leveler/Effect", "alphanumeric order among matches")
+equal(rank.rank(records, "kote", 10)[2].name, "Leveler Kote", "a word start matches too")
 equal(#rank.rank(records, "lev kote", 10), 2, "several words must all match")
 equal(first("blkhl"), "Black Hall/Effect", "letters in order")
-equal(first("bh"), "Black Hall/Effect", "initials")
+do
+  local found = false
+  for _, record in ipairs(rank.rank(records, "bh", 10)) do
+    found = found or record.name == "Black Hall"
+  end
+  check(found, "initials match")
+end
 equal(first("BIG PAD"), "Big Pad Synth/Instrument", "any case")
 equal(first("synth corp"), "Big Pad Synth/Instrument", "vendor words match")
 equal(first("instrument tape"), "Tape Piano/Instrument", "kind words match")
 equal(#rank.rank(records, "tape", 10), 3, "all kinds")
 equal(#rank.rank(records, "tape", 10, rank.EFFECT), 2, "effects only")
 equal(#rank.rank(records, "tape", 10, rank.INSTRUMENT), 1, "instruments only")
-equal(first("wobbler"), "Wobbler/Effect", "favorite wins a tie")
+equal(first("wobbler"), "Wobbler/Effect", "same name: effect before instrument")
 equal(#rank.rank(records, "zzz", 10), 0, "no match")
 equal(#rank.rank(records, "", 4), 4, "limit")
 
@@ -133,11 +140,26 @@ do
   usage.record(data, find("Tape Warmer", rank.EFFECT).key, "2026-11-01 10:00:00")
   usage.record(data, find("Tape Warmer", rank.EFFECT).key, "2026-11-02 10:00:00")
   records = rank.build(effects, instruments, data.usage)
-  equal(first(""), "Tape Echo/Effect", "empty query: most recent first")
-  equal(rank.rank(records, "", 10)[2].name, "Tape Piano", "empty query: then the next most recent")
-  equal(rank.rank(records, "", 10, rank.INSTRUMENT)[1].name, "Tape Piano", "empty query with a kind filter")
-  equal(first("tape", rank.EFFECT), "Tape Warmer/Effect", "a tie goes to the most used")
+  equal(first(""), "Big Pad Synth/Instrument", "empty query: alphanumeric order, use ignored")
+  equal(rank.rank(records, "", 10)[2].name, "Black Hall", "empty query: next name")
+  equal(rank.rank(records, "", 10, rank.INSTRUMENT)[1].name, "Big Pad Synth", "empty query with a kind filter")
+  equal(first("tape", rank.EFFECT), "Tape Echo/Effect", "use count does not change the order")
+  equal(#rank.rank(records, ""), #records, "no limit: every plugin listed")
   equal(find("Tape Warmer", rank.EFFECT).use_count, 2, "use count")
+end
+
+--------------------------------------------------------------------------------
+-- alphanumeric order
+
+do
+  local function r(name, vendor, kind) return { name = name, vendor = vendor or "", kind = kind or rank.EFFECT } end
+  check(rank.less(r("EQ 2"), r("EQ 10")), "numbers compared by value")
+  check(not rank.less(r("EQ 10"), r("EQ 2")), "numbers compared by value, reverse")
+  check(rank.less(r("abc"), r("ABD")), "case ignored")
+  check(rank.less(r("Écho"), r("Filter")), "accents ignored")
+  check(rank.less(r("1176"), r("API")), "a number sorts before a letter")
+  check(rank.less(r("Comp", "Acme"), r("Comp", "Zed")), "same name: by vendor")
+  check(rank.less(r("Comp", "A", rank.EFFECT), r("Comp", "A", rank.INSTRUMENT)), "same name and vendor: effect first")
 end
 
 --------------------------------------------------------------------------------

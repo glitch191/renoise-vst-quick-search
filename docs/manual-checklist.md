@@ -37,7 +37,8 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     with Ctrl+Enter. The first goes to the empty slot, the next ones to new
     slots after it, with no question; the window stays open.
 13. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
-14. With an empty search, the plugins used last come first, also after a
-    restart of Renoise.
+14. With an empty search, every plugin is listed in alphanumeric order.
+    The mouse wheel over the list and the scroll bar reach the last plugin;
+    the selected row stays visible.
 15. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
     stays readable, without clipped or overlapping text.
