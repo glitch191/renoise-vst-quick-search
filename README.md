@@ -34,12 +34,12 @@ keys and press Enter:
 ## Download
 
 1. Open the [Releases](../../releases) page of this repository.
-2. Download `vst-quick-search-<version>.xrnx` from the latest release.
+2. Download `renoise-vst-quick-search-<version>.xrnx` from the latest release.
 3. Optional: check the file against the `.sha256` file published next to it.
    In PowerShell:
 
    ```powershell
-   Get-FileHash .\vst-quick-search-v0.1.0.xrnx -Algorithm SHA256
+   Get-FileHash .\renoise-vst-quick-search-v0.1.0.xrnx -Algorithm SHA256
    ```
 
    The printed hash must match the one in the `.sha256` file (letter case
