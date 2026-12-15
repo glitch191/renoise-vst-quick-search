@@ -1,0 +1,168 @@
+--[[
+  rank.lua
+
+  Pure Lua (no Renoise API calls): builds the searchable records from the
+  effect and instrument plugin lists, and ranks them for a query.
+]]
+
+local names = require("core.names")
+local grouping = require("core.grouping")
+
+local M = {}
+
+M.EFFECT = "Effect"
+M.INSTRUMENT = "Instrument"
+
+-- Split a query into folded words.
+function M.tokens(query)
+  local tokens = {}
+  for word in names.fold(query):gmatch("%S+") do
+    tokens[#tokens + 1] = word
+  end
+  return tokens
+end
+
+--[[
+  Records from the raw plugin info lists of Renoise (effects from
+  renoise.Track.available_device_infos, instruments from
+  renoise.InstrumentPluginProperties.available_plugin_infos). Only VST and
+  VST3 plugins are kept; their VST and VST3 builds are merged.
+
+  usage: { [key] = { count, last } } (see core/usage.lua), may be nil.
+  Each record: { key, name, vendor, kind, path, paths, format,
+  is_favorite, use_count, last_used, haystack }.
+]]
+function M.build(effect_infos, instrument_infos, usage, preferred_format)
+  usage = usage or {}
+  local records = {}
+  local function add(infos, kind)
+    for _, plugin in ipairs((grouping.build(infos or {}, preferred_format))) do
+      -- One key per kind: an effect and an instrument may share a name.
+      local key = kind .. "|" .. plugin.key
+      local used = usage[key]
+      records[#records + 1] = {
+        key = key,
+        name = plugin.name,
+        vendor = plugin.vendor,
+        kind = kind,
+        path = plugin.path,
+        paths = plugin.paths,
+        format = plugin.format,
+        is_favorite = plugin.is_favorite,
+        use_count = used and used.count or 0,
+        last_used = used and used.last or "",
+        haystack = names.fold(plugin.name .. " " .. plugin.vendor .. " " .. kind),
+      }
+    end
+  end
+  add(effect_infos, M.EFFECT)
+  add(instrument_infos, M.INSTRUMENT)
+  return records
+end
+
+-- Score of one query word against a folded plugin name, or nil.
+--   100  the name starts with the word        ("tdr" in "tdr kotelnikov")
+--    80  a word of the name starts with it    ("kot" in "tdr kotelnikov")
+--    60  the name contains it                 ("telni")
+--    40  initials of the name start with it   ("tk" for "tdr kotelnikov")
+--    1-30 its letters appear in order         ("tdrk", "blkhl"), tighter is better
+local function name_score(name, word)
+  if name:sub(1, #word) == word then
+    return 100
+  end
+  if name:find("[%s%-_%(]" .. word:gsub("%p", "%%%0")) then
+    return 80
+  end
+  if name:find(word, 1, true) then
+    return 60
+  end
+  local letters = {}
+  for part in name:gmatch("[^%s%-_%(%)]+") do
+    letters[#letters + 1] = part:sub(1, 1)
+  end
+  local initials = table.concat(letters)
+  if #word >= 2 and initials:sub(1, #word) == word then
+    return 40
+  end
+  local position, first, last = 1, nil, nil
+  for i = 1, #word do
+    local found = name:find(word:sub(i, i), position, true)
+    if not found then
+      return nil
+    end
+    first = first or found
+    last = found
+    position = found + 1
+  end
+  local span = last - first + 1
+  return math.max(1, 30 - (span - #word))
+end
+
+--[[
+  Records for a query, best first, at most limit of them.
+
+  kind: nil for all plugins, or M.EFFECT or M.INSTRUMENT.
+  Every word of the query must match the name (see name_score) or appear in
+  the vendor or kind (score 10). Ties go to favorites, then the most used,
+  then the most recently used, then the name.
+  With an empty query: recently used plugins first, then favorites, then
+  the others by name.
+]]
+function M.rank(records, query, limit, kind)
+  local tokens = M.tokens(query or "")
+  local scored = {}
+
+  for _, record in ipairs(records) do
+    if not kind or record.kind == kind then
+      local score = 0
+      if #tokens > 0 then
+        local name = names.fold(record.name)
+        for _, token in ipairs(tokens) do
+          local best = name_score(name, token)
+          if not best and record.haystack:find(token, 1, true) then
+            best = 10
+          end
+          if not best then
+            score = nil
+            break
+          end
+          score = score + best
+        end
+      end
+      if score then
+        scored[#scored + 1] = { record = record, score = score }
+      end
+    end
+  end
+
+  table.sort(scored, function(a, b)
+    if a.score ~= b.score then
+      return a.score > b.score
+    end
+    local ra, rb = a.record, b.record
+    if #tokens == 0 and ra.last_used ~= rb.last_used then
+      return ra.last_used > rb.last_used
+    end
+    if ra.is_favorite ~= rb.is_favorite then
+      return ra.is_favorite
+    end
+    if ra.use_count ~= rb.use_count then
+      return ra.use_count > rb.use_count
+    end
+    if ra.last_used ~= rb.last_used then
+      return ra.last_used > rb.last_used
+    end
+    if ra.name ~= rb.name then
+      return names.less(ra.name, rb.name)
+    end
+    return ra.kind < rb.kind
+  end)
+
+  local result = {}
+  for i = 1, math.min(limit or #scored, #scored) do
+    result[i] = scored[i].record
+  end
+  return result
+end
+
+return M

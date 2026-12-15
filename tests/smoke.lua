@@ -1,0 +1,333 @@
+--[[
+  Smoke test of main.lua and quick.lua against a minimal fake of the
+  Renoise API. It cannot prove that the tool works in Renoise, but it runs
+  every code path once and catches Lua errors: startup, scan, key bindings,
+  typing, the kind filter, inserting an effect, loading an instrument in
+  an empty or a used slot, and closing the window.
+
+    luajit tests/smoke.lua
+
+  The plugin lists are made up for the test.
+]]
+
+package.path = "tool/?.lua;" .. package.path
+
+local separator = package.config:sub(1, 1)
+local temp = (os.getenv("TEMP") or os.getenv("TMPDIR") or ".") .. separator
+local failures = 0
+
+local function check(condition, label)
+  if not condition then
+    failures = failures + 1
+    print("FAIL: " .. label)
+  end
+end
+
+--------------------------------------------------------------------------------
+-- Fake Renoise API
+
+local function observable()
+  local notifiers = {}
+  return {
+    add_notifier = function(_, fn) notifiers[#notifiers + 1] = fn end,
+    fire = function()
+      for _, fn in ipairs({ unpack(notifiers) }) do
+        fn()
+      end
+    end,
+  }
+end
+
+local function info(path, name)
+  return { path = path, name = name, short_name = name, favorite_name = name,
+    is_favorite = false, is_bridged = false }
+end
+
+local effect_infos = {
+  info("Audio/Effects/Native/Delay", "Delay"),
+  info("Audio/Effects/VST3/E1", "Dark Labs: Black Hall"),
+  info("Audio/Effects/VST3/E2", "Tape Co: Tape Echo"),
+}
+local instrument_infos = {
+  info("Audio/Generators/VST3/I1", "Synth Corp: Big Pad Synth"),
+  info("Audio/Generators/VST3/I2", "Synth Corp: Tape Piano"),
+}
+
+local function paths(list)
+  local out = {}
+  for i, item in ipairs(list) do
+    out[i] = item.path
+  end
+  return out
+end
+
+local track = { devices = { "mixer" }, available_device_infos = effect_infos, available_devices = paths(effect_infos) }
+function track:insert_device_at(path, index)
+  assert(index >= 2 and index <= #self.devices + 1, "invalid device index " .. tostring(index))
+  table.insert(self.devices, index, path)
+  return { path = path }
+end
+
+local instrument = { samples = {}, cleared = 0 }
+instrument.plugin_properties = {
+  available_plugin_infos = instrument_infos,
+  available_plugins = paths(instrument_infos),
+  plugin_loaded = false,
+  loaded_path = nil,
+}
+function instrument.plugin_properties:load_plugin(path)
+  self.loaded_path = path
+  self.plugin_loaded = true
+  return true
+end
+function instrument:clear()
+  self.cleared = self.cleared + 1
+  self.samples = {}
+  self.plugin_properties.plugin_loaded = false
+  self.plugin_properties.loaded_path = nil
+end
+
+local undo_descriptions = {}
+local song = { selected_track = track, selected_track_device_index = 0, selected_instrument = instrument }
+function song:describe_undo(text) undo_descriptions[#undo_descriptions + 1] = text end
+
+local menu_entries, keybindings, statuses, prompts = {}, {}, {}, {}
+local prompt_answer = "Replace"
+local tool = {
+  bundle_path = temp .. "vst-quick-search-smoke" .. separator,
+  app_new_document_observable = observable(),
+  tool_finished_loading_observable = observable(),
+}
+function tool:add_menu_entry(entry)
+  assert(not menu_entries[entry.name], "duplicate menu entry " .. entry.name)
+  menu_entries[entry.name] = entry.invoke
+end
+function tool:add_keybinding(binding)
+  assert(not keybindings[binding.name], "duplicate key binding " .. binding.name)
+  keybindings[binding.name] = binding.invoke
+end
+
+-- Like in Renoise, a ViewBuilder instance only offers view constructors;
+-- the DEFAULT_* constants live on the renoise.ViewBuilder class.
+local VIEW_KINDS = {
+  column = true, row = true, space = true, text = true, button = true, popup = true,
+  checkbox = true, textfield = true, multiline_textfield = true, scrollbar = true,
+}
+local view_meta = {}
+view_meta.__index = view_meta
+function view_meta:add_child(child) self.children[#self.children + 1] = child end
+local vb_meta = {
+  __index = function(_, key)
+    if not VIEW_KINDS[key] then
+      error(("unknown property or function '%s' for an object of type 'ViewBuilder'"):format(key), 2)
+    end
+    return function(_, properties)
+      local view = setmetatable({ kind = key, children = {} }, view_meta)
+      for name, value in pairs(properties or {}) do
+        if type(name) == "number" then
+          view.children[#view.children + 1] = value
+        else
+          view[name] = value
+        end
+      end
+      return view
+    end
+  end,
+}
+
+local dialog = nil
+renoise = {
+  API_VERSION = 6.2,
+  tool = function() return tool end,
+  song = function() return song end,
+  ViewBuilder = setmetatable({
+    DEFAULT_CONTROL_MARGIN = 4, DEFAULT_CONTROL_SPACING = 2, DEFAULT_CONTROL_HEIGHT = 18,
+    DEFAULT_DIALOG_MARGIN = 8, DEFAULT_DIALOG_SPACING = 8, DEFAULT_DIALOG_BUTTON_HEIGHT = 22,
+  }, { __call = function() return setmetatable({}, vb_meta) end }),
+  app = function()
+    return {
+      show_status = function(_, message) statuses[#statuses + 1] = message end,
+      show_warning = function(_, message) statuses[#statuses + 1] = message end,
+      show_prompt = function(_, title, message, buttons)
+        prompts[#prompts + 1] = message
+        return prompt_answer
+      end,
+      show_custom_dialog = function(_, title, content, key_handler)
+        dialog = { visible = true, title = title, content = content, key_handler = key_handler }
+        function dialog:show() end
+        function dialog:close() self.visible = false end
+        return dialog
+      end,
+    }
+  end,
+}
+
+--------------------------------------------------------------------------------
+-- Run
+
+os.execute((separator == "\\" and 'mkdir "%s" 2>nul' or 'mkdir -p "%s"'):format(tool.bundle_path))
+os.remove(tool.bundle_path .. "userdata.json")
+
+dofile("tool/main.lua")
+tool.tool_finished_loading_observable.fire()
+
+check(menu_entries["Main Menu:Tools:VST Quick Search:Open..."], "menu entry")
+check(menu_entries["Main Menu:Tools:VST Quick Search:Rescan Plugins"], "rescan menu entry")
+for _, scope in ipairs({ "Global", "DSPs Chain", "Instrument Box" }) do
+  check(keybindings[scope .. ":Tools:VST Quick Search"], scope .. " key binding")
+end
+
+menu_entries["Main Menu:Tools:VST Quick Search:Rescan Plugins"]()
+check(statuses[#statuses]:find("2 effects and 2 instruments", 1, true), "rescan counts both kinds")
+
+local function find_views(view, kind, found)
+  found = found or {}
+  if type(view) == "table" then
+    if view.kind == kind then
+      found[#found + 1] = view
+    end
+    for _, child in ipairs(view.children or {}) do
+      find_views(child, kind, found)
+    end
+  end
+  return found
+end
+
+local function open()
+  keybindings["Global:Tools:VST Quick Search"](false)
+  return dialog
+end
+
+local function key(d, name, character, flags)
+  return d.key_handler(d, { name = name, character = character, modifier_flags = flags or {} })
+end
+
+local function type_text(d, text)
+  for char in text:gmatch(".") do
+    key(d, char, char)
+  end
+end
+
+local function rows(d)
+  local out = {}
+  local buttons = find_views(d.content, "button")
+  local texts = find_views(d.content, "text")
+  for _, button in ipairs(buttons) do
+    if button.text ~= "" then
+      out[#out + 1] = { name = button.text, selected = button.color == "selected_button_back" }
+    end
+  end
+  return out, texts
+end
+
+local function status_line(d)
+  for _, view in ipairs(find_views(d.content, "text")) do
+    if view.style == "disabled" and type(view.text) == "string"
+      and (view.text:find("^All plugins") or view.text:find("^Effects only") or view.text:find("^Instruments only")) then
+      return view.text
+    end
+  end
+  return ""
+end
+
+-- Repeated key presses do not open a second window.
+keybindings["Global:Tools:VST Quick Search"](true)
+check(dialog == nil, "a repeated key press is ignored")
+
+local d = open()
+check(d and d.visible and d.title == "VST Quick Search", "the window opens")
+check(#rows(d) == 4, "all four plugins listed with an empty search")
+check(status_line(d):find("^All plugins"), "status shows the filter")
+
+-- No text may be wider than its view: Renoise would grow the view.
+do
+  local textfit = require("core.textfit")
+  local too_wide = 0
+  for _, kind in ipairs({ "button", "text" }) do
+    for _, view in ipairs(find_views(d.content, kind)) do
+      if type(view.width) == "number" and type(view.text) == "string"
+        and textfit.width(view.text, view.font) > view.width then
+        too_wide = too_wide + 1
+        print("  too wide: " .. view.text)
+      end
+    end
+  end
+  check(too_wide == 0, "every text fits its view")
+end
+
+type_text(d, "tape")
+local shown = rows(d)
+check(#shown == 2, "two plugins match 'tape'")
+check(shown[1].selected, "the first result is selected")
+key(d, "tab")
+check(#rows(d) == 1 and rows(d)[1].name == "Tape Echo", "Tab: effects only")
+check(status_line(d):find("^Effects only"), "status shows the effects filter")
+key(d, "tab")
+check(#rows(d) == 1 and rows(d)[1].name == "Tape Piano", "Tab again: instruments only")
+key(d, "tab")
+check(#rows(d) == 2, "Tab again: all plugins")
+check(key(d, "a", "a", { control = true }) ~= nil, "a shortcut with Ctrl goes back to Renoise")
+
+-- Insert an effect: Black Hall, after typing and using Backspace.
+for _ = 1, 4 do
+  key(d, "back")
+end
+type_text(d, "blkhl")
+check(rows(d)[1].name == "Black Hall", "fuzzy match")
+key(d, "return")
+check(track.devices[2] == "Audio/Effects/VST3/E1", "effect inserted at the end of the chain")
+check(song.selected_track_device_index == 2, "inserted effect selected")
+check(not d.visible, "the window closes after inserting")
+check(undo_descriptions[#undo_descriptions] == "Insert Black Hall", "undo description")
+
+-- Load an instrument in an empty slot: no question asked.
+d = open()
+check(#rows(d) >= 1 and rows(d)[1].name == "Black Hall", "the last used plugin comes first")
+type_text(d, "big pad")
+key(d, "return")
+check(instrument.plugin_properties.loaded_path == "Audio/Generators/VST3/I1", "instrument loaded")
+check(#prompts == 0, "no confirmation for an empty slot")
+check(instrument.cleared == 0, "an empty slot is not cleared")
+check(not d.visible, "the window closes after loading")
+
+-- Load another instrument in the now used slot: cancel, then replace.
+d = open()
+key(d, "tab")
+key(d, "tab")
+type_text(d, "piano")
+prompt_answer = "Cancel"
+key(d, "return")
+check(#prompts == 1, "confirmation asked for a used slot")
+check(instrument.plugin_properties.loaded_path == "Audio/Generators/VST3/I1", "cancel keeps the instrument")
+check(d.visible, "the window stays open after a cancel")
+prompt_answer = "Replace"
+key(d, "return")
+check(instrument.cleared == 1, "the slot is cleared before replacing")
+check(instrument.plugin_properties.loaded_path == "Audio/Generators/VST3/I2", "instrument replaced")
+check(not d.visible, "the window closes after replacing")
+
+-- A plugin that is no longer available gives a status message.
+d = open()
+type_text(d, "tape echo")
+local saved = track.available_devices
+track.available_devices = {}
+key(d, "return")
+check(statuses[#statuses]:find("no longer available", 1, true), "unavailable plugin message")
+check(d.visible, "the window stays open when inserting fails")
+track.available_devices = saved
+key(d, "esc")
+check(not d.visible, "Esc closes the window")
+
+-- Usage counters were saved.
+do
+  local file = io.open(tool.bundle_path .. "userdata.json", "rb")
+  local text = file and file:read("*a") or ""
+  if file then
+    file:close()
+  end
+  check(text:find("Instrument|", 1, true) and text:find("Effect|", 1, true), "usage counters saved for both kinds")
+end
+
+os.remove(tool.bundle_path .. "userdata.json")
+print(failures == 0 and "smoke test passed" or (failures .. " smoke checks failed"))
+os.exit(failures == 0 and 0 or 1)

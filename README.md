@@ -1,0 +1,180 @@
+# VST Quick Search
+
+A Renoise tool to find and add any VST or VST3 plugin from the keyboard.
+Press a key, type a few letters of the plugin name, choose with the arrow
+keys and press Enter:
+
+- an **effect** is inserted in the DSP chain of the selected track, right
+  after the selected device (or at the end of the chain);
+- an **instrument** is loaded in the selected instrument slot.
+
+<!-- Screenshot pending: docs/screenshots/quick-search.png -->
+
+## Features
+
+- One small window, opened by a key binding, for effects and instruments.
+- Search as you type. A word matches when the plugin name starts with it,
+  contains it, matches its initials ("bh" for Black Hall) or contains its
+  letters in order ("blkhl"). Words also match the vendor and the kind
+  ("instrument"). Several words must all match.
+- With an empty search, recently used plugins come first. Ties go to
+  Renoise favorites, then to the most used plugins.
+- Tab switches between all plugins, effects only and instruments only.
+- Loading an instrument in a slot that already holds samples or a plugin
+  asks for confirmation first.
+- VST and VST3 builds of the same plugin are listed once (VST3 preferred).
+- Ctrl + Z undoes an insertion.
+
+## Requirements
+
+- Renoise 3.5 (scripting API 6.2). Tested on Windows only. The tool contains
+  no platform-specific code, but has not been tried on macOS or Linux.
+- VST or VST3 plugins, scanned by Renoise.
+
+## Download
+
+1. Open the [Releases](../../releases) page of this repository.
+2. Download `vst-quick-search-<version>.xrnx` from the latest release.
+3. Optional: check the file against the `.sha256` file published next to it.
+   In PowerShell:
+
+   ```powershell
+   Get-FileHash .\vst-quick-search-v0.1.0.xrnx -Algorithm SHA256
+   ```
+
+   The printed hash must match the one in the `.sha256` file (letter case
+   does not matter).
+
+## Installation
+
+Drag the `.xrnx` file onto the Renoise window, or double-click it.
+
+## Key binding
+
+In Renoise's preferences, **Keys** tab, search for "VST Quick Search" and
+assign a key. The binding exists in three sections:
+
+| Section | Works when |
+| ------- | ---------- |
+| Global | anywhere in Renoise |
+| DSPs Chain | the DSP chain has the keyboard focus |
+| Instrument Box | the instrument list has the keyboard focus |
+
+The window can also be opened from **Tools > VST Quick Search > Open...**.
+
+## Usage
+
+| Key | Effect |
+| --- | ------ |
+| Letters, digits, spaces | Search |
+| Up, Down | Choose a plugin |
+| Page Up, Page Down | Move by a page |
+| Enter | Insert the effect or load the instrument, then close |
+| Tab | Switch between all plugins, effects only, instruments only |
+| Backspace | Delete the last letter |
+| Delete | Clear the search |
+| Esc | Close the window |
+
+A click on a plugin name inserts it too. Shortcuts with Ctrl or Alt go on to
+Renoise.
+
+**Rescan Plugins** (in **Tools > VST Quick Search**) reads the plugin lists
+again. Renoise does not tell tools when it rescans its plugins, so use it
+after a plugin rescan in Renoise's preferences. The lists are also read
+again when a song is loaded.
+
+## Your data
+
+The tool only stores usage counters (how many times and when each plugin
+was inserted), in:
+
+| System  | Location |
+| ------- | -------- |
+| Windows | `%APPDATA%\Renoise\com.glitch191.VstQuickSearch\userdata.json` |
+| macOS   | `~/Library/Preferences/Renoise/com.glitch191.VstQuickSearch/userdata.json` (not tested) |
+| Linux   | `~/.config/Renoise/com.glitch191.VstQuickSearch/userdata.json` (not tested) |
+
+The file is outside the tool folder, so updating the tool or Renoise keeps
+it. If it is damaged, the tool sets it aside as
+`userdata.corrupt-<date>.json` and starts again.
+
+## Development
+
+### Project structure
+
+```text
+tool/                    The tool itself; its content is the .xrnx file
+  manifest.xml           Tool id, version and API version
+  main.lua               Key bindings, menu entries, scanning, insertion
+  quick.lua              Quick Search window
+  devices.lua            Plugin lists, effect insertion, instrument loading
+  storage.lua            Usage counters file
+  core/                  Pure Lua logic, no Renoise API (tested)
+    rank.lua             Records and search ranking
+    usage.lua            Usage counters
+    grouping.lua         Merges VST and VST3 builds
+    names.lua            Name normalization, vendor and format detection
+    textfit.lua          Shortens texts to the width of their view
+    json.lua             JSON encoder and decoder
+tests/
+  run.lua                Unit tests of the pure logic
+  smoke.lua              Runs main.lua and quick.lua against a fake Renoise API
+scripts/
+  build-xrnx.ps1         Builds dist/<folder>-<tag>.xrnx and its checksum
+  install-dev.ps1        Copies tool/ into Renoise's tools folder
+docs/
+  manual-checklist.md    Checks to do by hand in Renoise
+.github/workflows/
+  release.yml            Builds and attaches the .xrnx to each release
+```
+
+### Running the tests
+
+The tests need a standalone Lua 5.1 compatible interpreter, such as
+[LuaJIT](https://luajit.org/) or Lua 5.1. From the repository root:
+
+```bash
+luajit tests/run.lua
+```
+
+```bash
+luajit tests/smoke.lua
+```
+
+All plugin names used by the tests are made up. The smoke test imitates the
+Renoise API: it catches Lua errors but does not prove that the tool works in
+Renoise. The checks to do by hand are in
+[docs/manual-checklist.md](docs/manual-checklist.md).
+
+### Trying a change in Renoise
+
+```powershell
+./scripts/install-dev.ps1
+```
+
+Then use **Tools > Reload All Tools** in Renoise. The script writes only the
+folder of this tool in Renoise's tools folder (the most recent Renoise
+version by default; add `-RenoiseVersion V3.5.5` to choose one).
+
+### Building the .xrnx
+
+```powershell
+./scripts/build-xrnx.ps1 -Tag v0.1.0
+```
+
+This writes `dist/<folder>-v0.1.0.xrnx` and its `.sha256` file, where
+`<folder>` is the name of the repository folder. The version from the tag is
+written into the packaged `manifest.xml` only.
+
+### Releases
+
+Publishing a release on GitHub runs `.github/workflows/release.yml` on
+Windows: it runs the tests, builds the `.xrnx` with the release tag as its
+version, and attaches the `.xrnx` and its `.sha256` file to the release. The
+workflow can also be started by hand from the Actions tab.
+
+## License
+
+[MIT](LICENSE), copyright 2026 glitch191.
+
+Plugin and vendor names belong to their respective owners.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<RenoiseScriptingTool doc_version="0">
+  <ApiVersion>6.2</ApiVersion>
+  <Id>com.glitch191.VstQuickSearch</Id>
+  <Version>0.1.0</Version>
+  <Author>glitch191</Author>
+  <Name>VST Quick Search</Name>
+  <Category>DSP</Category>
+  <Description>Press a key, type a few letters of a VST or VST3 plugin name, choose with the arrow keys and press Enter. Effects are inserted in the selected track's DSP chain, instruments are loaded in the selected instrument slot.</Description>
+  <Platform>Windows, Mac, Linux</Platform>
+</RenoiseScriptingTool>

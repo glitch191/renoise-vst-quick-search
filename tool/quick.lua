@@ -1,0 +1,237 @@
+--[[
+  quick.lua
+
+  The Quick Search window, opened by a key binding. Type a few letters of
+  a plugin name, choose with Up and Down, press Enter to insert the plugin
+  and close the window, or Esc to close it. Tab switches between all
+  plugins, effects only and instruments only.
+
+  Renoise text fields report their text only when editing ends, so the
+  typed text is caught by the window's key handler and shown in a text
+  view. With nothing typed, recently used plugins come first.
+
+  Renoise views grow to fit their text and never shrink back: every text is
+  shortened to the width of its view, and the selected row is shown with
+  the theme's selected button color, never with a wider bold font.
+]]
+
+local rank = require("core.rank")
+local textfit = require("core.textfit")
+
+local M = {}
+
+-- Sizes in Renoise view units (scaled by Renoise's own GUI scaling).
+local ROWS = 10
+local W_NAME, W_KIND, W_VENDOR = 240, 80, 150
+local W_TOTAL = W_NAME + W_KIND + W_VENDOR
+local W_LABEL = 60
+local BUTTON_PADDING = 22
+local TEXT_PADDING = 4
+local LIMIT = 60
+
+-- Tab cycles through these filters.
+local FILTERS = {
+  { label = "All plugins", kind = nil },
+  { label = "Effects only", kind = rank.EFFECT },
+  { label = "Instruments only", kind = rank.INSTRUMENT },
+}
+
+local app
+local dialog
+local views, rows = {}, {}
+local state = { query = "", filter = 1, results = {}, selected = 1, offset = 0 }
+
+local function set_fitted(view, text, width, tooltip, font)
+  local shown, shortened = textfit.fit(text, width, font)
+  view.text = shown
+  if tooltip ~= nil then
+    view.tooltip = tooltip
+  else
+    view.tooltip = shortened and text or ""
+  end
+end
+
+local function clamp()
+  local count = #state.results
+  state.selected = math.max(1, math.min(state.selected, count))
+  if state.selected <= state.offset then
+    state.offset = state.selected - 1
+  elseif state.selected > state.offset + ROWS then
+    state.offset = state.selected - ROWS
+  end
+  state.offset = math.max(0, math.min(state.offset, math.max(0, count - ROWS)))
+end
+
+local function status_text()
+  local filter = FILTERS[state.filter].label
+  local count = #state.results
+  if #app.records == 0 then
+    return "No VST plugin found. Load a song, then use Rescan Plugins."
+  elseif count == 0 then
+    return filter .. ". No plugin matches: Backspace to edit, Tab to change the filter."
+  elseif state.query == "" then
+    return filter .. ". Type a few letters of a plugin name."
+  end
+  return ("%s. %d %s."):format(filter, count, count == 1 and "match" or "matches")
+end
+
+local function redraw()
+  clamp()
+  set_fitted(views.query, state.query .. "_", W_TOTAL - W_LABEL - TEXT_PADDING, "", "big")
+  set_fitted(views.status, status_text(), W_TOTAL - TEXT_PADDING)
+
+  for i = 1, ROWS do
+    local row = rows[i]
+    local record = state.results[state.offset + i]
+    if record then
+      local selected = (state.offset + i) == state.selected
+      row.name.active = true
+      row.name.color = selected and "selected_button_back" or "button_back"
+      set_fitted(row.name, record.name, W_NAME - BUTTON_PADDING,
+        record.name .. (record.is_favorite and " (Renoise favorite)" or ""))
+      set_fitted(row.kind, record.kind, W_KIND - TEXT_PADDING)
+      set_fitted(row.vendor, record.vendor, W_VENDOR - TEXT_PADDING)
+    else
+      row.name.active = false
+      row.name.color = "button_back"
+      row.name.text = ""
+      row.name.tooltip = ""
+      row.kind.text = ""
+      row.vendor.text = ""
+      row.vendor.tooltip = ""
+    end
+  end
+end
+
+local function update_results(keep_key)
+  state.results = rank.rank(app.records, state.query, LIMIT, FILTERS[state.filter].kind)
+  state.selected = 1
+  state.offset = 0
+  if keep_key then
+    for i, record in ipairs(state.results) do
+      if record.key == keep_key then
+        state.selected = i
+      end
+    end
+  end
+  redraw()
+end
+
+local function insert(record)
+  if record and app.insert(record) and dialog and dialog.visible then
+    dialog:close()
+  end
+end
+
+local function drop_last_char(text)
+  return (text:gsub("[%z\1-\127\194-\244][\128-\191]*$", ""))
+end
+
+local function key_handler(dlg, key)
+  local flags = key.modifier_flags or {}
+  local plain = not (flags.control or flags.alt or flags.meta)
+
+  if key.name == "esc" then
+    dlg:close()
+  elseif key.name == "return" then
+    insert(state.results[state.selected])
+  elseif key.name == "up" then
+    state.selected = state.selected - 1
+    redraw()
+  elseif key.name == "down" then
+    state.selected = state.selected + 1
+    redraw()
+  elseif key.name == "prior" then
+    state.selected = state.selected - ROWS
+    redraw()
+  elseif key.name == "next" then
+    state.selected = state.selected + ROWS
+    redraw()
+  elseif key.name == "tab" and plain then
+    state.filter = (state.filter % #FILTERS) + 1
+    update_results()
+  elseif key.name == "back" and plain then
+    state.query = drop_last_char(state.query)
+    update_results()
+  elseif key.name == "del" and plain then
+    state.query = ""
+    update_results()
+  elseif plain and key.character and key.character ~= "" and not key.character:find("%c") then
+    state.query = state.query .. key.character
+    update_results()
+  else
+    -- Anything else goes back to Renoise (global shortcuts keep working).
+    return key
+  end
+  return nil
+end
+
+local function build_content()
+  local VB = renoise.ViewBuilder
+  local vb = renoise.ViewBuilder()
+  views, rows = {}, {}
+
+  views.query = vb:text { text = "_", font = "big", width = W_TOTAL - W_LABEL }
+  views.status = vb:text { text = "", style = "disabled", width = W_TOTAL }
+
+  local list = vb:column { spacing = 1 }
+  for i = 1, ROWS do
+    local row = {}
+    row.name = vb:button {
+      text = "", width = W_NAME, align = "left",
+      notifier = function()
+        insert(state.results[state.offset + i])
+      end,
+    }
+    row.kind = vb:text { text = "", width = W_KIND }
+    row.vendor = vb:text { text = "", width = W_VENDOR }
+    rows[i] = row
+    list:add_child(vb:row { spacing = VB.DEFAULT_CONTROL_SPACING, row.name, row.kind, row.vendor })
+  end
+
+  return vb:column {
+    margin = VB.DEFAULT_DIALOG_MARGIN,
+    spacing = VB.DEFAULT_CONTROL_SPACING,
+    vb:row { vb:text { text = "Search", width = W_LABEL }, views.query },
+    views.status,
+    vb:column { background = "group", margin = VB.DEFAULT_CONTROL_MARGIN, list },
+    vb:text {
+      text = "Up/Down choose, Enter inserts, Tab changes the filter, Esc closes.",
+      style = "disabled",
+      width = W_TOTAL,
+    },
+  }
+end
+
+local function is_open()
+  return dialog ~= nil and dialog.visible
+end
+
+-- Called by the tool whenever the records change.
+local function on_records_changed()
+  if is_open() then
+    local current = state.results[state.selected]
+    update_results(current and current.key)
+  end
+end
+
+function M.init(application)
+  app = application
+  table.insert(app.listeners, on_records_changed)
+end
+
+-- Open the window with an empty search, or bring it to the front.
+function M.show()
+  if is_open() then
+    dialog:show()
+    return
+  end
+  -- Every opening starts fresh: empty search, all plugins.
+  state.query = ""
+  state.filter = 1
+  local content = build_content()
+  update_results()
+  dialog = renoise.app():show_custom_dialog(app.name, content, key_handler)
+end
+
+return M
