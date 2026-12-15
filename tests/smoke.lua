@@ -399,6 +399,43 @@ check(#rows(d) == 1 and rows(d)[1].name == "Delay", "native effect listed with t
 key(d, "return")
 check(track.devices[#track.devices] == "Audio/Effects/Native/Delay", "native effect inserted")
 
+-- Ctrl+Enter adds several effects in a row, in order, and stays open.
+do
+  menu_entries[options_menu .. "Include Native Renoise Effects"]()
+  d = open()
+  local start = #track.devices
+  type_text(d, "tape echo")
+  key(d, "return", nil, { control = true })
+  check(d.visible, "Ctrl+Enter keeps the window open")
+  check(#rows(d) >= 1, "the search is empty again, plugins listed")
+  local status_after = ""
+  for _, view in ipairs(find_views(d.content, "text")) do
+    if type(view.text) == "string" and view.text:find("^Added:") then
+      status_after = view.text
+    end
+  end
+  check(status_after:find("Added: Tape Echo", 1, true) ~= nil, "status lists the added plugin")
+  type_text(d, "black hall")
+  key(d, "return", nil, { control = true })
+  type_text(d, "tape echo")
+  key(d, "return")
+  check(not d.visible, "Enter inserts the last one and closes")
+  check(#track.devices == start + 3, "three effects added")
+  check(track.devices[start + 1] == "Audio/Effects/VST3/E2"
+    and track.devices[start + 2] == "Audio/Effects/VST3/E1"
+    and track.devices[start + 3] == "Audio/Effects/VST3/E2", "effects added in the order typed")
+  d = open()
+  local reopened = ""
+  for _, view in ipairs(find_views(d.content, "text")) do
+    if type(view.text) == "string" and view.text:find("^Added:") then
+      reopened = view.text
+    end
+  end
+  check(reopened == "", "the list of added plugins starts empty at each opening")
+  key(d, "esc")
+  menu_entries[options_menu .. "Include Native Renoise Effects"]()
+end
+
 -- Usage counters were saved.
 do
   local file = io.open(tool.bundle_path .. "userdata.json", "rb")

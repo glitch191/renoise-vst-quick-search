@@ -6,7 +6,9 @@
   and close the window, or Esc to close it. Tab switches between all
   plugins, effects only and instruments only. Shift+Enter loads an
   instrument in a new slot instead of the selected one. A line under the
-  search says where the selected plugin would go.
+  search says where the selected plugin would go. Ctrl+Enter inserts and
+  keeps the window open with an empty search, to add several effects in a
+  row; the status line lists what was added.
 
   Renoise text fields report their text only when editing ends, so the
   typed text is caught by the window's key handler and shown in a text
@@ -41,7 +43,7 @@ local FILTERS = {
 local app
 local dialog
 local views, rows = {}, {}
-local state = { query = "", filter = 1, results = {}, selected = 1, offset = 0 }
+local state = { query = "", filter = 1, results = {}, selected = 1, offset = 0, added = {} }
 
 local function set_fitted(view, text, width, tooltip, font)
   local shown, shortened = textfit.fit(text, width, font)
@@ -72,6 +74,9 @@ local function status_text()
   elseif count == 0 then
     return filter .. ". No plugin matches: Backspace to edit, Tab to change the filter."
   elseif state.query == "" then
+    if #state.added > 0 then
+      return "Added: " .. table.concat(state.added, ", ") .. ". Type the next one, or Esc."
+    end
     return filter .. ". Type a few letters of a plugin name."
   end
   return ("%s. %d %s."):format(filter, count, count == 1 and "match" or "matches")
@@ -121,8 +126,17 @@ local function update_results(keep_key)
   redraw()
 end
 
-local function insert(record, options)
-  if record and app.insert(record, options) and dialog and dialog.visible then
+-- Insert a plugin. keep_open (Ctrl+Enter) keeps the window open with an
+-- empty search, ready for the next plugin.
+local function insert(record, options, keep_open)
+  if not (record and app.insert(record, options)) then
+    return
+  end
+  if keep_open then
+    state.added[#state.added + 1] = record.name
+    state.query = ""
+    update_results()
+  elseif dialog and dialog.visible then
     dialog:close()
   end
 end
@@ -137,8 +151,8 @@ local function key_handler(dlg, key)
 
   if key.name == "esc" then
     dlg:close()
-  elseif key.name == "return" then
-    insert(state.results[state.selected], { new_slot = flags.shift == true })
+  elseif key.name == "return" and not (flags.alt or flags.meta) then
+    insert(state.results[state.selected], { new_slot = flags.shift == true }, flags.control == true)
   elseif key.name == "up" then
     state.selected = state.selected - 1
     redraw()
@@ -202,7 +216,7 @@ local function build_content()
     views.target,
     vb:column { background = "group", margin = VB.DEFAULT_CONTROL_MARGIN, list },
     vb:text {
-      text = "Enter: insert. Shift+Enter: new instrument slot. Tab: filter. Esc: close.",
+      text = "Enter: insert. Ctrl+Enter: insert, stay open. Shift+Enter: new slot. Tab: filter.",
       style = "disabled",
       width = W_TOTAL,
     },
@@ -235,6 +249,7 @@ function M.show()
   -- Every opening starts fresh: empty search, all plugins.
   state.query = ""
   state.filter = 1
+  state.added = {}
   local content = build_content()
   update_results()
   dialog = renoise.app():show_custom_dialog(app.name, content, key_handler)

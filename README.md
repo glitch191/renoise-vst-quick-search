@@ -19,6 +19,10 @@ keys and press Enter:
   ("instrument"). Several words must all match.
 - With an empty search, recently used plugins come first. Ties go to
   Renoise favorites, then to the most used plugins.
+- Ctrl+Enter inserts and keeps the window open with an empty search, to add
+  several effects in a row: "comp", Ctrl+Enter, "eq", Ctrl+Enter, "verb",
+  Enter. Each effect goes after the previous one, and the window lists what
+  was added.
 - Tab switches between all plugins, effects only and instruments only.
 - A line under the search says where the selected plugin will go: "Goes to
   the end of Track 01's DSP chain", "Goes to instrument 03 (empty)" or
@@ -77,6 +81,8 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 | Page Up, Page Down | Move by a page |
 | Enter | Insert the effect or load the instrument, then close |
 | Shift+Enter | Load an instrument in a new slot, right after the selected one (for an effect, same as Enter) |
+| Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin |
+| Ctrl+Shift+Enter | Load an instrument in a new slot and keep the window open |
 | Tab | Switch between all plugins, effects only, instruments only |
 | Backspace | Delete the last letter |
 | Delete | Clear the search |

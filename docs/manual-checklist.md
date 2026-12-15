@@ -29,8 +29,12 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 10. Options: "Open Editor After Insert" opens the plugin window after an
     effect and after an instrument; "Include Native Renoise Effects" adds
     Delay, EQ 10 and the others to the search.
-11. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
-12. With an empty search, the plugins used last come first, also after a
+11. Ctrl+Enter: type "comp", Ctrl+Enter, then another effect, Ctrl+Enter, then
+    a third one, Enter. The three effects are at the end of the chain in that
+    order; the window listed them while it stayed open. Check that Renoise
+    lets Ctrl+Enter reach the window.
+12. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
+13. With an empty search, the plugins used last come first, also after a
     restart of Renoise.
-13. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
+14. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
     stays readable, without clipped or overlapping text.
