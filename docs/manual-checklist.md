@@ -16,15 +16,21 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
    columns stay aligned.
 5. Tab cycles All plugins, Effects only, Instruments only; the status line
    says which.
-6. Effect: Enter inserts it after the selected device (or at the end of the
-   chain) and closes the window. Ctrl + Z removes it.
+6. Effect: with a device selected in the middle of the chain, Enter still
+   inserts it at the end of the chain and closes the window. The line under
+   the search says so. Ctrl + Z removes it.
 7. Instrument in an empty slot: Enter loads it without a question and closes
    the window.
 8. Instrument in a slot with samples or a plugin: a question appears.
    Cancel keeps the slot as it was; Replace clears the slot and loads the
    plugin. Check what Ctrl + Z undoes.
-9. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
-10. With an empty search, the plugins used last come first, also after a
+9. Shift+Enter on an instrument: a new instrument slot appears right after
+   the selected one, the plugin loads there, without a question.
+10. Options: "Open Editor After Insert" opens the plugin window after an
+    effect and after an instrument; "Include Native Renoise Effects" adds
+    Delay, EQ 10 and the others to the search.
+11. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
+12. With an empty search, the plugins used last come first, also after a
     restart of Renoise.
-11. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
+13. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
     stays readable, without clipped or overlapping text.

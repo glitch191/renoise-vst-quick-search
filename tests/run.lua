@@ -141,11 +141,39 @@ do
 end
 
 --------------------------------------------------------------------------------
+-- native Renoise effects
+
+do
+  local without = rank.build(effects, instruments, {})
+  local with = rank.build(effects, instruments, {}, nil, { include_native = true })
+  equal(#with, #without + 1, "one native effect added with the option")
+  local delay
+  for _, record in ipairs(with) do
+    if record.name == "Delay" then
+      delay = record
+    end
+  end
+  check(delay ~= nil, "native effect listed")
+  if delay then
+    equal(delay.kind, rank.EFFECT, "native effect kind")
+    equal(delay.vendor, "Renoise", "native effect vendor")
+    equal(delay.format, "Native", "native effect format")
+    equal(delay.path, "Audio/Effects/Native/Delay", "native effect path")
+  end
+  equal(rank.rank(with, "renoise", 10)[1].name, "Delay", "native effects match the vendor Renoise")
+end
+
+--------------------------------------------------------------------------------
 -- usage data and storage
 
 do
   check(usage.sanitize({ version = 99 }) == nil, "newer data version is rejected")
   check(usage.sanitize("text") == nil, "non-object data is rejected")
+  check(usage.new().settings.open_editor == false and usage.new().settings.include_native == false,
+    "options are off by default")
+  local kept = usage.sanitize({ version = 1, settings = { open_editor = true, include_native = "yes" } })
+  check(kept.settings.open_editor == true, "an option set to true is kept")
+  check(kept.settings.include_native == false, "a non boolean option is dropped")
   local odd = usage.sanitize({ version = 1, usage = { a = { count = "many" }, b = { count = 2 }, [1] = {} } })
   equal(odd.usage.a, nil, "wrong count dropped")
   equal(odd.usage.b.count, 2, "valid entry kept")

@@ -61,35 +61,56 @@ local function paths(list)
   return out
 end
 
-local track = { devices = { "mixer" }, available_device_infos = effect_infos, available_devices = paths(effect_infos) }
+local last_device = nil
+local track = { name = "Track 01", devices = { "mixer" }, available_device_infos = effect_infos, available_devices = paths(effect_infos) }
 function track:insert_device_at(path, index)
   assert(index >= 2 and index <= #self.devices + 1, "invalid device index " .. tostring(index))
   table.insert(self.devices, index, path)
-  return { path = path }
+  last_device = { path = path, external_editor_available = true, external_editor_visible = false }
+  return last_device
 end
 
-local instrument = { samples = {}, cleared = 0 }
-instrument.plugin_properties = {
-  available_plugin_infos = instrument_infos,
-  available_plugins = paths(instrument_infos),
-  plugin_loaded = false,
-  loaded_path = nil,
-}
-function instrument.plugin_properties:load_plugin(path)
-  self.loaded_path = path
-  self.plugin_loaded = true
-  return true
+local function new_instrument()
+  local inst = { name = "", samples = {}, cleared = 0 }
+  inst.plugin_properties = {
+    available_plugin_infos = instrument_infos,
+    available_plugins = paths(instrument_infos),
+    plugin_loaded = false,
+    loaded_path = nil,
+    plugin_device = nil,
+  }
+  function inst.plugin_properties:load_plugin(path)
+    self.loaded_path = path
+    self.plugin_loaded = true
+    self.plugin_device = { external_editor_available = true, external_editor_visible = false }
+    return true
+  end
+  function inst:clear()
+    self.cleared = self.cleared + 1
+    self.samples = {}
+    self.plugin_properties.plugin_loaded = false
+    self.plugin_properties.loaded_path = nil
+  end
+  return inst
 end
-function instrument:clear()
-  self.cleared = self.cleared + 1
-  self.samples = {}
-  self.plugin_properties.plugin_loaded = false
-  self.plugin_properties.loaded_path = nil
-end
+local instrument = new_instrument()
 
 local undo_descriptions = {}
-local song = { selected_track = track, selected_track_device_index = 0, selected_instrument = instrument }
+-- selected_instrument follows selected_instrument_index, as in Renoise.
+local song = setmetatable({
+  selected_track = track, selected_track_device_index = 0,
+  instruments = { instrument }, selected_instrument_index = 1,
+}, {
+  __index = function(t, k)
+    if k == "selected_instrument" then
+      return rawget(t, "instruments")[rawget(t, "selected_instrument_index")]
+    end
+  end,
+})
 function song:describe_undo(text) undo_descriptions[#undo_descriptions + 1] = text end
+function song:insert_instrument_at(index)
+  table.insert(self.instruments, index, new_instrument())
+end
 
 local menu_entries, keybindings, statuses, prompts = {}, {}, {}, {}
 local prompt_answer = "Replace"
@@ -180,7 +201,17 @@ end
 menu_entries["Main Menu:Tools:VST Quick Search:Rescan Plugins"]()
 check(statuses[#statuses]:find("2 effects and 2 instruments", 1, true), "rescan counts both kinds")
 
-local function find_views(view, kind, found)
+local find_views
+local function target_line(d)
+  for _, view in ipairs(find_views(d.content, "text")) do
+    if type(view.text) == "string" and (view.text:find("^Goes to") or view.text:find("^Replaces")) then
+      return view.text
+    end
+  end
+  return ""
+end
+
+find_views = function(view, kind, found)
   found = found or {}
   if type(view) == "table" then
     if view.kind == kind then
@@ -318,6 +349,56 @@ track.available_devices = saved
 key(d, "esc")
 check(not d.visible, "Esc closes the window")
 
+-- Effects always go to the end of the chain, even with a device selected.
+d = open()
+song.selected_track_device_index = 1
+type_text(d, "tape echo")
+check(target_line(d) == "Goes to the end of Track 01's DSP chain.", "target line for an effect")
+key(d, "return")
+check(track.devices[#track.devices] == "Audio/Effects/VST3/E2", "effect inserted at the end with a device selected")
+check(song.selected_track_device_index == #track.devices, "the new effect is selected")
+
+-- Shift+Enter loads an instrument in a new slot, without a question.
+d = open()
+key(d, "tab")
+key(d, "tab")
+check(target_line(d):find("^Replaces instrument 00", 1) ~= nil, "target line for a used slot")
+local prompts_before = #prompts
+type_text(d, "big pad")
+key(d, "return", nil, { shift = true })
+check(#prompts == prompts_before, "no question for a new slot")
+check(#song.instruments == 2 and song.selected_instrument_index == 2, "a new slot is inserted and selected")
+check(song.instruments[2].plugin_properties.loaded_path == "Audio/Generators/VST3/I1", "instrument loaded in the new slot")
+check(song.instruments[1].plugin_properties.loaded_path == "Audio/Generators/VST3/I2", "the previous slot is untouched")
+
+-- Options: open editor after insert, native effects.
+local options_menu = "Main Menu:Tools:VST Quick Search:Options:"
+menu_entries[options_menu .. "Open Editor After Insert"]()
+d = open()
+type_text(d, "black hall")
+key(d, "return")
+check(last_device.external_editor_visible == true, "effect editor opened with the option")
+song.selected_instrument_index = 1
+d = open()
+key(d, "tab")
+key(d, "tab")
+type_text(d, "piano")
+key(d, "return", nil, { shift = true })
+check(song.selected_instrument.plugin_properties.plugin_device.external_editor_visible == true,
+  "instrument editor opened with the option")
+menu_entries[options_menu .. "Open Editor After Insert"]()
+
+d = open()
+type_text(d, "delay")
+check(#rows(d) == 0, "native effects hidden by default")
+d.key_handler(d, { name = "esc", modifier_flags = {} })
+menu_entries[options_menu .. "Include Native Renoise Effects"]()
+d = open()
+type_text(d, "delay")
+check(#rows(d) == 1 and rows(d)[1].name == "Delay", "native effect listed with the option")
+key(d, "return")
+check(track.devices[#track.devices] == "Audio/Effects/Native/Delay", "native effect inserted")
+
 -- Usage counters were saved.
 do
   local file = io.open(tool.bundle_path .. "userdata.json", "rb")
@@ -326,6 +407,7 @@ do
     file:close()
   end
   check(text:find("Instrument|", 1, true) and text:find("Effect|", 1, true), "usage counters saved for both kinds")
+  check(text:find('"include_native": true', 1, true), "options saved")
 end
 
 os.remove(tool.bundle_path .. "userdata.json")

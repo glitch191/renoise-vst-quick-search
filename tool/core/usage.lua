@@ -1,11 +1,13 @@
 --[[
   usage.lua
 
-  Pure Lua (no Renoise API calls): the user data of the tool, which only
-  holds usage counters (to list recent plugins first and to break ties).
+  Pure Lua (no Renoise API calls): the user data of the tool: usage
+  counters (to list recent plugins first and to break ties) and on/off
+  settings.
 
     {
       version = 1,
+      settings = { open_editor = false, include_native = false },
       usage = { [record key] = { count = 3, last = "2026-12-15 21:04:11" } },
     }
 ]]
@@ -14,8 +16,15 @@ local M = {}
 
 M.DATA_VERSION = 1
 
+-- On/off settings, all off by default.
+M.SETTINGS = { "open_editor", "include_native" }
+
 function M.new()
-  return { version = M.DATA_VERSION, usage = {} }
+  local settings = {}
+  for _, key in ipairs(M.SETTINGS) do
+    settings[key] = false
+  end
+  return { version = M.DATA_VERSION, settings = settings, usage = {} }
 end
 
 -- A clean copy of decoded data, or nil and a message. Never raises.
@@ -27,6 +36,13 @@ function M.sanitize(data)
     return nil, "the data version is missing or newer than this tool"
   end
   local clean = M.new()
+  if type(data.settings) == "table" then
+    for _, key in ipairs(M.SETTINGS) do
+      if data.settings[key] == true then
+        clean.settings[key] = true
+      end
+    end
+  end
   if type(data.usage) == "table" then
     for key, entry in pairs(data.usage) do
       if type(key) == "string" and type(entry) == "table"

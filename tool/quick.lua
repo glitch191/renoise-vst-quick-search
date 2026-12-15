@@ -4,7 +4,9 @@
   The Quick Search window, opened by a key binding. Type a few letters of
   a plugin name, choose with Up and Down, press Enter to insert the plugin
   and close the window, or Esc to close it. Tab switches between all
-  plugins, effects only and instruments only.
+  plugins, effects only and instruments only. Shift+Enter loads an
+  instrument in a new slot instead of the selected one. A line under the
+  search says where the selected plugin would go.
 
   Renoise text fields report their text only when editing ends, so the
   typed text is caught by the window's key handler and shown in a text
@@ -79,6 +81,8 @@ local function redraw()
   clamp()
   set_fitted(views.query, state.query .. "_", W_TOTAL - W_LABEL - TEXT_PADDING, "", "big")
   set_fitted(views.status, status_text(), W_TOTAL - TEXT_PADDING)
+  local current = state.results[state.selected]
+  set_fitted(views.target, current and app.target_text(current.kind) or "", W_TOTAL - TEXT_PADDING)
 
   for i = 1, ROWS do
     local row = rows[i]
@@ -117,8 +121,8 @@ local function update_results(keep_key)
   redraw()
 end
 
-local function insert(record)
-  if record and app.insert(record) and dialog and dialog.visible then
+local function insert(record, options)
+  if record and app.insert(record, options) and dialog and dialog.visible then
     dialog:close()
   end
 end
@@ -134,7 +138,7 @@ local function key_handler(dlg, key)
   if key.name == "esc" then
     dlg:close()
   elseif key.name == "return" then
-    insert(state.results[state.selected])
+    insert(state.results[state.selected], { new_slot = flags.shift == true })
   elseif key.name == "up" then
     state.selected = state.selected - 1
     redraw()
@@ -173,6 +177,7 @@ local function build_content()
 
   views.query = vb:text { text = "_", font = "big", width = W_TOTAL - W_LABEL }
   views.status = vb:text { text = "", style = "disabled", width = W_TOTAL }
+  views.target = vb:text { text = "", width = W_TOTAL }
 
   local list = vb:column { spacing = 1 }
   for i = 1, ROWS do
@@ -194,9 +199,10 @@ local function build_content()
     spacing = VB.DEFAULT_CONTROL_SPACING,
     vb:row { vb:text { text = "Search", width = W_LABEL }, views.query },
     views.status,
+    views.target,
     vb:column { background = "group", margin = VB.DEFAULT_CONTROL_MARGIN, list },
     vb:text {
-      text = "Up/Down choose, Enter inserts, Tab changes the filter, Esc closes.",
+      text = "Enter: insert. Shift+Enter: new instrument slot. Tab: filter. Esc: close.",
       style = "disabled",
       width = W_TOTAL,
     },

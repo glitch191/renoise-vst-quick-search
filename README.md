@@ -4,9 +4,9 @@ A Renoise tool to find and add any VST or VST3 plugin from the keyboard.
 Press a key, type a few letters of the plugin name, choose with the arrow
 keys and press Enter:
 
-- an **effect** is inserted in the DSP chain of the selected track, right
-  after the selected device (or at the end of the chain);
-- an **instrument** is loaded in the selected instrument slot.
+- an **effect** is inserted at the end of the selected track's DSP chain;
+- an **instrument** is loaded in the selected instrument slot, or in a new
+  slot with Shift+Enter.
 
 <!-- Screenshot pending: docs/screenshots/quick-search.png -->
 
@@ -20,8 +20,14 @@ keys and press Enter:
 - With an empty search, recently used plugins come first. Ties go to
   Renoise favorites, then to the most used plugins.
 - Tab switches between all plugins, effects only and instruments only.
+- A line under the search says where the selected plugin will go: "Goes to
+  the end of Track 01's DSP chain", "Goes to instrument 03 (empty)" or
+  "Replaces instrument 03 Piano".
 - Loading an instrument in a slot that already holds samples or a plugin
-  asks for confirmation first.
+  asks for confirmation first; Shift+Enter loads it in a new slot instead,
+  without a question.
+- Options: open the plugin's editor window after inserting it, and include
+  the native Renoise effects (Delay, Bus Compressor, EQ 10...) in the search.
 - VST and VST3 builds of the same plugin are listed once (VST3 preferred).
 - Ctrl + Z undoes an insertion.
 
@@ -70,6 +76,7 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 | Up, Down | Choose a plugin |
 | Page Up, Page Down | Move by a page |
 | Enter | Insert the effect or load the instrument, then close |
+| Shift+Enter | Load an instrument in a new slot, right after the selected one (for an effect, same as Enter) |
 | Tab | Switch between all plugins, effects only, instruments only |
 | Backspace | Delete the last letter |
 | Delete | Clear the search |
@@ -78,6 +85,18 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 A click on a plugin name inserts it too. Shortcuts with Ctrl or Alt go on to
 Renoise.
 
+### Options
+
+In **Tools > VST Quick Search > Options**, shown with a check mark when on
+and kept between sessions (both off by default):
+
+| Option | Effect |
+| ------ | ------ |
+| Open Editor After Insert | Opens the plugin's window right after inserting or loading it, when it has one. |
+| Include Native Renoise Effects | Lists the native Renoise effects too, with "Renoise" as their vendor. |
+
+### Rescanning
+
 **Rescan Plugins** (in **Tools > VST Quick Search**) reads the plugin lists
 again. Renoise does not tell tools when it rescans its plugins, so use it
 after a plugin rescan in Renoise's preferences. The lists are also read
@@ -85,8 +104,8 @@ again when a song is loaded.
 
 ## Your data
 
-The tool only stores usage counters (how many times and when each plugin
-was inserted), in:
+The tool stores its two options and usage counters (how many times and
+when each plugin was inserted), in:
 
 | System  | Location |
 | ------- | -------- |

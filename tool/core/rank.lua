@@ -12,6 +12,12 @@ local M = {}
 
 M.EFFECT = "Effect"
 M.INSTRUMENT = "Instrument"
+M.NATIVE_VENDOR = "Renoise"
+
+-- A native Renoise effect: "Audio/Effects/Native/<name>".
+local function is_native(path)
+  return type(path) == "string" and path:find("/Native/", 1, true) ~= nil
+end
 
 -- Split a query into folded words.
 function M.tokens(query)
@@ -26,17 +32,37 @@ end
   Records from the raw plugin info lists of Renoise (effects from
   renoise.Track.available_device_infos, instruments from
   renoise.InstrumentPluginProperties.available_plugin_infos). Only VST and
-  VST3 plugins are kept; their VST and VST3 builds are merged.
+  VST3 plugins are kept; their VST and VST3 builds are merged. With
+  options.include_native, native Renoise effects are added too, with
+  "Renoise" as their vendor and "Native" as their format.
 
   usage: { [key] = { count, last } } (see core/usage.lua), may be nil.
   Each record: { key, name, vendor, kind, path, paths, format,
   is_favorite, use_count, last_used, haystack }.
 ]]
-function M.build(effect_infos, instrument_infos, usage, preferred_format)
+function M.build(effect_infos, instrument_infos, usage, preferred_format, options)
   usage = usage or {}
+  options = options or {}
   local records = {}
   local function add(infos, kind)
-    for _, plugin in ipairs((grouping.build(infos or {}, preferred_format))) do
+    local plugins = grouping.build(infos or {}, preferred_format)
+    if options.include_native and kind == M.EFFECT then
+      for _, info in ipairs(infos or {}) do
+        if is_native(info.path) then
+          local name = names.trim(info.name)
+          plugins[#plugins + 1] = {
+            key = "native|" .. names.fold(name),
+            name = name,
+            vendor = M.NATIVE_VENDOR,
+            path = info.path,
+            paths = { Native = info.path },
+            format = "Native",
+            is_favorite = info.is_favorite == true,
+          }
+        end
+      end
+    end
+    for _, plugin in ipairs(plugins) do
       -- One key per kind: an effect and an instrument may share a name.
       local key = kind .. "|" .. plugin.key
       local used = usage[key]
