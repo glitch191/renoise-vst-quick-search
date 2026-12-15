@@ -22,11 +22,13 @@ keys and press Enter:
 - Ctrl+Enter inserts and keeps the window open with an empty search, to add
   several effects in a row: "comp", Ctrl+Enter, "eq", Ctrl+Enter, "verb",
   Enter. Each effect goes after the previous one, and the window lists what
-  was added.
+  was added. It works for instruments too: the first one goes to the
+  selected slot if it is empty, the next ones each to a new slot, without
+  any question.
 - Tab switches between all plugins, effects only and instruments only.
 - A line under the search says where the selected plugin will go: "Goes to
   the end of Track 01's DSP chain", "Goes to instrument 03 (empty)" or
-  "Replaces instrument 03 Piano".
+  "Replaces instrument 03 Piano. Shift+Enter or Ctrl+Enter: new slot".
 - Loading an instrument in a slot that already holds samples or a plugin
   asks for confirmation first; Shift+Enter loads it in a new slot instead,
   without a question.
@@ -81,7 +83,7 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 | Page Up, Page Down | Move by a page |
 | Enter | Insert the effect or load the instrument, then close |
 | Shift+Enter | Load an instrument in a new slot, right after the selected one (for an effect, same as Enter) |
-| Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin |
+| Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin. An instrument goes to the selected slot if it is empty, otherwise to a new slot |
 | Ctrl+Shift+Enter | Load an instrument in a new slot and keep the window open |
 | Tab | Switch between all plugins, effects only, instruments only |
 | Backspace | Delete the last letter |

@@ -72,6 +72,11 @@ local function confirm_replace(record)
   return answer == "Replace"
 end
 
+-- True when the selected instrument slot holds samples or a plugin.
+function app.instrument_slot_in_use()
+  return devices.instrument_slot_in_use()
+end
+
 -- Where a plugin of this kind would go, for the window.
 function app.target_text(kind)
   return devices.target_text(kind)

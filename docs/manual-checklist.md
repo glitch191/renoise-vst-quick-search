@@ -33,8 +33,11 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     a third one, Enter. The three effects are at the end of the chain in that
     order; the window listed them while it stayed open. Check that Renoise
     lets Ctrl+Enter reach the window.
-12. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
-13. With an empty search, the plugins used last come first, also after a
+12. Ctrl+Enter with instruments: select an empty slot, add three instruments
+    with Ctrl+Enter. The first goes to the empty slot, the next ones to new
+    slots after it, with no question; the window stays open.
+13. Esc closes the window; Ctrl and Alt shortcuts still reach Renoise.
+14. With an empty search, the plugins used last come first, also after a
     restart of Renoise.
-14. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
+15. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
     stays readable, without clipped or overlapping text.

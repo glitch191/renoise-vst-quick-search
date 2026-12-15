@@ -80,7 +80,7 @@ end
   One line saying where a plugin of this kind would go, for the window.
     "Goes to the end of Track 01's DSP chain."
     "Goes to instrument 03 (empty)."
-    "Replaces instrument 03 Piano. Shift+Enter: new slot."
+    "Replaces instrument 03 Piano. Shift+Enter or Ctrl+Enter: new slot."
 ]]
 function M.target_text(kind)
   local ok, text = pcall(function()
@@ -93,7 +93,7 @@ function M.target_text(kind)
         if name ~= "" then
           label = label .. " " .. name
         end
-        return ("Replaces %s. Shift+Enter: new slot."):format(label)
+        return ("Replaces %s. Shift+Enter or Ctrl+Enter: new slot."):format(label)
       end
       return ("Goes to %s (empty)."):format(label)
     end

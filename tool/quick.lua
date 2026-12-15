@@ -7,8 +7,11 @@
   plugins, effects only and instruments only. Shift+Enter loads an
   instrument in a new slot instead of the selected one. A line under the
   search says where the selected plugin would go. Ctrl+Enter inserts and
-  keeps the window open with an empty search, to add several effects in a
-  row; the status line lists what was added.
+  keeps the window open with an empty search, to add several plugins in a
+  row; the status line lists what was added. With Ctrl+Enter, an
+  instrument goes to the selected slot only when it is empty, otherwise to
+  a new slot after it, so several instruments land in different slots
+  without any question.
 
   Renoise text fields report their text only when editing ends, so the
   typed text is caught by the window's key handler and shown in a text
@@ -152,7 +155,13 @@ local function key_handler(dlg, key)
   if key.name == "esc" then
     dlg:close()
   elseif key.name == "return" and not (flags.alt or flags.meta) then
-    insert(state.results[state.selected], { new_slot = flags.shift == true }, flags.control == true)
+    local keep_open = flags.control == true
+    local record = state.results[state.selected]
+    local new_slot = flags.shift == true
+    if keep_open and record and record.kind == rank.INSTRUMENT and app.instrument_slot_in_use() then
+      new_slot = true
+    end
+    insert(record, { new_slot = new_slot }, keep_open)
   elseif key.name == "up" then
     state.selected = state.selected - 1
     redraw()

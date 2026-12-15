@@ -436,6 +436,38 @@ do
   menu_entries[options_menu .. "Include Native Renoise Effects"]()
 end
 
+-- Ctrl+Enter on instruments: the first goes to the selected slot when it
+-- is empty, the next ones to new slots, without any question.
+do
+  table.insert(song.instruments, new_instrument())
+  song.selected_instrument_index = #song.instruments
+  local first_slot = song.selected_instrument_index
+  local count = #song.instruments
+  local prompts_before = #prompts
+  d = open()
+  key(d, "tab")
+  key(d, "tab")
+  type_text(d, "big pad")
+  key(d, "return", nil, { control = true })
+  check(d.visible, "Ctrl+Enter on an instrument keeps the window open")
+  check(#song.instruments == count, "an empty selected slot is used first")
+  check(song.instruments[first_slot].plugin_properties.loaded_path == "Audio/Generators/VST3/I1",
+    "first instrument in the selected empty slot")
+  type_text(d, "piano")
+  key(d, "return", nil, { control = true })
+  type_text(d, "big pad")
+  key(d, "return", nil, { control = true })
+  check(#prompts == prompts_before, "no question for the next instruments")
+  check(#song.instruments == count + 2, "two new slots for the next instruments")
+  check(song.instruments[first_slot + 1].plugin_properties.loaded_path == "Audio/Generators/VST3/I2",
+    "second instrument in the next slot")
+  check(song.instruments[first_slot + 2].plugin_properties.loaded_path == "Audio/Generators/VST3/I1",
+    "third instrument in the slot after")
+  check(song.selected_instrument_index == first_slot + 2, "the last loaded slot is selected")
+  check(d.visible, "the window is still open")
+  key(d, "esc")
+end
+
 -- Usage counters were saved.
 do
   local file = io.open(tool.bundle_path .. "userdata.json", "rb")
