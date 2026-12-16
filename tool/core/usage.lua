@@ -7,7 +7,7 @@
 
     {
       version = 1,
-      settings = { open_editor = false, include_native = false },
+      settings = { include_native = false },
       usage = { [record key] = { count = 3, last = "2026-12-15 21:04:11" } },
     }
 ]]
@@ -17,7 +17,7 @@ local M = {}
 M.DATA_VERSION = 1
 
 -- On/off settings, all off by default.
-M.SETTINGS = { "open_editor", "include_native" }
+M.SETTINGS = { "include_native" }
 
 function M.new()
   local settings = {}

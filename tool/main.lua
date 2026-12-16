@@ -91,9 +91,10 @@ end
 
 -- Insert an effect or load an instrument. Returns true on success.
 -- options.new_slot loads an instrument in a new slot (ignored for effects).
+-- options.open_editor opens the plugin's window afterwards, when it has one.
 function app.insert(record, options)
   options = options or {}
-  local open_editor = app.data.settings.open_editor
+  local open_editor = options.open_editor == true
   local ok, message
   if record.kind == rank.INSTRUMENT then
     ok, message = devices.load_instrument(record, confirm_replace,
@@ -140,7 +141,6 @@ tool:add_menu_entry { name = MAIN_MENU .. ":Rescan Plugins", invoke = function()
 
 -- On/off options, shown with a check mark and saved with the usage counters.
 local OPTIONS = {
-  { setting = "open_editor", label = "Open Editor After Insert" },
   { setting = "include_native", label = "Include Native Renoise Effects" },
 }
 for _, option in ipairs(OPTIONS) do
