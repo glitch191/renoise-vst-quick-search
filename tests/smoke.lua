@@ -371,13 +371,13 @@ check(#song.instruments == 2 and song.selected_instrument_index == 2, "a new slo
 check(song.instruments[2].plugin_properties.loaded_path == "Audio/Generators/VST3/I1", "instrument loaded in the new slot")
 check(song.instruments[1].plugin_properties.loaded_path == "Audio/Generators/VST3/I2", "the previous slot is untouched")
 
--- Options: open editor after insert, native effects.
+-- Enter and Shift+Enter open the plugin's window; Ctrl+Enter does not.
 local options_menu = "Main Menu:Tools:VST Quick Search:Options:"
-menu_entries[options_menu .. "Open Editor After Insert"]()
+check(menu_entries[options_menu .. "Open Editor After Insert"] == nil, "no editor option any more")
 d = open()
 type_text(d, "black hall")
 key(d, "return")
-check(last_device.external_editor_visible == true, "effect editor opened with the option")
+check(last_device.external_editor_visible == true, "Enter opens the effect's window")
 song.selected_instrument_index = 1
 d = open()
 key(d, "tab")
@@ -385,8 +385,12 @@ key(d, "tab")
 type_text(d, "piano")
 key(d, "return", nil, { shift = true })
 check(song.selected_instrument.plugin_properties.plugin_device.external_editor_visible == true,
-  "instrument editor opened with the option")
-menu_entries[options_menu .. "Open Editor After Insert"]()
+  "Shift+Enter opens the instrument's window")
+d = open()
+type_text(d, "black hall")
+key(d, "return", nil, { control = true })
+check(last_device.external_editor_visible == false, "Ctrl+Enter does not open the window")
+key(d, "esc")
 
 d = open()
 type_text(d, "delay")

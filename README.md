@@ -33,8 +33,10 @@ keys and press Enter:
 - Loading an instrument in a slot that already holds samples or a plugin
   asks for confirmation first; Shift+Enter loads it in a new slot instead,
   without a question.
-- Options: open the plugin's editor window after inserting it, and include
-  the native Renoise effects (Delay, Bus Compressor, EQ 10...) in the search.
+- Enter also opens the plugin's window (when it has one), for effects and
+  instruments. Ctrl+Enter does not, so the search keeps the keyboard.
+- An option includes the native Renoise effects (Delay, Bus Compressor,
+  EQ 10...) in the search.
 - VST and VST3 builds of the same plugin are listed once (VST3 preferred).
 - Ctrl + Z undoes an insertion.
 
@@ -82,9 +84,9 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 | Letters, digits, spaces | Search |
 | Up, Down | Choose a plugin |
 | Page Up, Page Down | Move by a page |
-| Enter | Insert the effect or load the instrument, then close |
-| Shift+Enter | Load an instrument in a new slot, right after the selected one (for an effect, same as Enter) |
-| Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin. An instrument goes to the selected slot if it is empty, otherwise to a new slot |
+| Enter | Insert the effect or load the instrument, open its window, then close |
+| Shift+Enter | Load an instrument in a new slot, right after the selected one, and open its window (for an effect, same as Enter) |
+| Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin, without opening the plugin's window. An instrument goes to the selected slot if it is empty, otherwise to a new slot |
 | Ctrl+Shift+Enter | Load an instrument in a new slot and keep the window open |
 | Tab | Switch between all plugins, effects only, instruments only |
 | Backspace | Delete the last letter |
@@ -97,11 +99,10 @@ Renoise.
 ### Options
 
 In **Tools > VST Quick Search > Options**, shown with a check mark when on
-and kept between sessions (both off by default):
+and kept between sessions (off by default):
 
 | Option | Effect |
 | ------ | ------ |
-| Open Editor After Insert | Opens the plugin's window right after inserting or loading it, when it has one. |
 | Include Native Renoise Effects | Lists the native Renoise effects too, with "Renoise" as their vendor. |
 
 ### Rescanning
@@ -113,7 +114,7 @@ again when a song is loaded.
 
 ## Your data
 
-The tool stores its two options and usage counters (how many times and
+The tool stores its option and usage counters (how many times and
 when each plugin was inserted; they do not change the order of the list),
 in:
 

@@ -6,7 +6,8 @@
   and close the window, or Esc to close it. Tab switches between all
   plugins, effects only and instruments only. Shift+Enter loads an
   instrument in a new slot instead of the selected one. A line under the
-  search says where the selected plugin would go. Ctrl+Enter inserts and
+  search says where the selected plugin would go. Enter and Shift+Enter
+  also open the plugin's window, when it has one. Ctrl+Enter inserts and
   keeps the window open with an empty search, to add several plugins in a
   row; the status line lists what was added. With Ctrl+Enter, an
   instrument goes to the selected slot only when it is empty, otherwise to
@@ -193,7 +194,9 @@ local function key_handler(dlg, key)
     if keep_open and record and record.kind == rank.INSTRUMENT and app.instrument_slot_in_use() then
       new_slot = true
     end
-    insert(record, { new_slot = new_slot }, keep_open)
+    -- Enter opens the plugin's window. Ctrl+Enter does not: the window
+    -- would take the keyboard focus from the search while adding a series.
+    insert(record, { new_slot = new_slot, open_editor = not keep_open }, keep_open)
   elseif key.name == "up" then
     state.selected = state.selected - 1
     redraw()

@@ -191,11 +191,13 @@ end
 do
   check(usage.sanitize({ version = 99 }) == nil, "newer data version is rejected")
   check(usage.sanitize("text") == nil, "non-object data is rejected")
-  check(usage.new().settings.open_editor == false and usage.new().settings.include_native == false,
-    "options are off by default")
-  local kept = usage.sanitize({ version = 1, settings = { open_editor = true, include_native = "yes" } })
-  check(kept.settings.open_editor == true, "an option set to true is kept")
-  check(kept.settings.include_native == false, "a non boolean option is dropped")
+  check(usage.new().settings.include_native == false, "options are off by default")
+  check(usage.sanitize({ version = 1, settings = { include_native = true } }).settings.include_native == true,
+    "an option set to true is kept")
+  check(usage.sanitize({ version = 1, settings = { include_native = "yes" } }).settings.include_native == false,
+    "a non boolean option is dropped")
+  check(usage.sanitize({ version = 1, settings = { open_editor = true } }).settings.open_editor == nil,
+    "the old editor option is dropped")
   local odd = usage.sanitize({ version = 1, usage = { a = { count = "many" }, b = { count = 2 }, [1] = {} } })
   equal(odd.usage.a, nil, "wrong count dropped")
   equal(odd.usage.b.count, 2, "valid entry kept")

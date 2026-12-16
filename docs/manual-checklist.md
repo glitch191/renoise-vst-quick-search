@@ -26,9 +26,10 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
    plugin. Check what Ctrl + Z undoes.
 9. Shift+Enter on an instrument: a new instrument slot appears right after
    the selected one, the plugin loads there, without a question.
-10. Options: "Open Editor After Insert" opens the plugin window after an
-    effect and after an instrument; "Include Native Renoise Effects" adds
-    Delay, EQ 10 and the others to the search.
+10. Enter opens the plugin's window after inserting an effect and after
+    loading an instrument (Shift+Enter too); Ctrl+Enter does not. The option
+    "Include Native Renoise Effects" adds Delay, EQ 10 and the others to the
+    search.
 11. Ctrl+Enter: type "comp", Ctrl+Enter, then another effect, Ctrl+Enter, then
     a third one, Enter. The three effects are at the end of the chain in that
     order; the window listed them while it stayed open. Check that Renoise
