@@ -199,7 +199,7 @@ for _, scope in ipairs({ "Global", "DSPs Chain", "Instrument Box" }) do
 end
 
 menu_entries["Main Menu:Tools:VST Quick Search:Rescan Plugins"]()
-check(statuses[#statuses]:find("2 effects and 2 instruments", 1, true), "rescan counts both kinds")
+check(statuses[#statuses]:find("3 effects and 2 instruments", 1, true), "rescan counts both kinds")
 
 local find_views
 local function target_line(d)
@@ -254,7 +254,8 @@ end
 local function status_line(d)
   for _, view in ipairs(find_views(d.content, "text")) do
     if view.style == "disabled" and type(view.text) == "string"
-      and (view.text:find("^All plugins") or view.text:find("^Effects only") or view.text:find("^Instruments only")) then
+      and (view.text:find("^All plugins") or view.text:find("^Effects only") or view.text:find("^Instruments only")
+        or view.text:find("^Native effects only")) then
       return view.text
     end
   end
@@ -267,7 +268,7 @@ check(dialog == nil, "a repeated key press is ignored")
 
 local d = open()
 check(d and d.visible and d.title == "VST Quick Search", "the window opens")
-check(#rows(d) == 4, "all four plugins listed with an empty search")
+check(#rows(d) == 5, "all four plugins and the native effect listed with an empty search")
 check(status_line(d):find("^All plugins"), "status shows the filter")
 
 -- No text may be wider than its view: Renoise would grow the view.
@@ -296,8 +297,20 @@ check(status_line(d):find("^Effects only"), "status shows the effects filter")
 key(d, "tab")
 check(#rows(d) == 1 and rows(d)[1].name == "Tape Piano", "Tab again: instruments only")
 key(d, "tab")
+check(#rows(d) == 0 and status_line(d):find("^Native effects only"), "Tab again: native effects only")
+key(d, "tab")
 check(#rows(d) == 2, "Tab again: all plugins")
 check(key(d, "a", "a", { control = true }) ~= nil, "a shortcut with Ctrl goes back to Renoise")
+
+-- Typing mistakes: similar names in alphanumeric order, closest one selected.
+key(d, "del")
+type_text(d, "tapepi")
+check(#rows(d) == 2 and rows(d)[1].name == "Tape Echo", "similar names stay in alphanumeric order")
+check(rows(d)[2].selected and rows(d)[2].name == "Tape Piano", "the closest name is selected")
+check(status_line(d):find("No exact match, 2 similar names", 1, true), "status says the names are similar")
+key(d, "del")
+type_text(d, "tape")
+check(not status_line(d):find("similar", 1, true), "exact spelling: no similar names")
 
 -- Insert an effect: Black Hall, after typing and using Backspace.
 for _ = 1, 4 do
@@ -372,8 +385,20 @@ check(song.instruments[2].plugin_properties.loaded_path == "Audio/Generators/VST
 check(song.instruments[1].plugin_properties.loaded_path == "Audio/Generators/VST3/I2", "the previous slot is untouched")
 
 -- Enter and Shift+Enter open the plugin's window; Ctrl+Enter does not.
-local options_menu = "Main Menu:Tools:VST Quick Search:Options:"
-check(menu_entries[options_menu .. "Open Editor After Insert"] == nil, "no editor option any more")
+-- Click a check box of the window (1: native effects, 2: remember the
+-- filter), opening the window for it when needed.
+local function click_option(index)
+  local opened = not dialog.visible and open() or nil
+  local box = find_views(dialog.content, "checkbox")[index]
+  box.value = not box.value
+  box.notifier(box.value)
+  if opened then
+    opened:close()
+  end
+end
+for name in pairs(menu_entries) do
+  check(not name:find(":Options:", 1, true), "no option in the Tools menu")
+end
 d = open()
 type_text(d, "black hall")
 key(d, "return")
@@ -393,19 +418,67 @@ check(last_device.external_editor_visible == false, "Ctrl+Enter does not open th
 key(d, "esc")
 
 d = open()
+for _ = 1, 3 do
+  key(d, "tab")
+end
+check(#rows(d) == 1 and rows(d)[1].name == "Delay", "Tab: native effects alone")
+click_option(1)
+check(status_line(d):find("^All plugins"), "option turned off: back to all plugins")
 type_text(d, "delay")
-check(#rows(d) == 0, "native effects hidden by default")
-d.key_handler(d, { name = "esc", modifier_flags = {} })
-menu_entries[options_menu .. "Include Native Renoise Effects"]()
+check(#rows(d) == 0, "native effects hidden without the option")
+key(d, "del")
+for _ = 1, 3 do
+  key(d, "tab")
+end
+check(status_line(d):find("^All plugins"), "Tab skips the native filter without the option")
+key(d, "esc")
+click_option(1)
 d = open()
 type_text(d, "delay")
-check(#rows(d) == 1 and rows(d)[1].name == "Delay", "native effect listed with the option")
+check(#rows(d) == 1 and rows(d)[1].name == "Delay", "native effect listed by default")
 key(d, "return")
 check(track.devices[#track.devices] == "Audio/Effects/Native/Delay", "native effect inserted")
 
+-- The last filter is remembered only with its option.
+do
+  local function saved_text()
+    local file = io.open(tool.bundle_path .. "userdata.json", "rb")
+    local text = file and file:read("*a") or ""
+    if file then
+      file:close()
+    end
+    return text
+  end
+  d = open()
+  key(d, "tab")
+  key(d, "esc")
+  d = open()
+  check(status_line(d):find("^All plugins"), "without the option: all plugins")
+  key(d, "tab")
+  key(d, "tab")
+  click_option(2)
+  key(d, "esc")
+  d = open()
+  check(status_line(d):find("^Instruments only"), "with the option: filter in use when it was turned on")
+  check(#rows(d) == 2, "the remembered filter is applied")
+  key(d, "tab")
+  check(saved_text():find('"last_filter": "native"', 1, true), "filter saved as soon as it changes")
+  d:close()
+  click_option(1)
+  d = open()
+  check(status_line(d):find("^All plugins"), "remembered filter not available: all plugins")
+  key(d, "esc")
+  click_option(1)
+  d = open()
+  check(status_line(d):find("^Native effects only"), "filter available again")
+  key(d, "tab")
+  key(d, "esc")
+  click_option(2)
+end
+
 -- Ctrl+Enter adds several effects in a row, in order, and stays open.
 do
-  menu_entries[options_menu .. "Include Native Renoise Effects"]()
+  click_option(1)
   d = open()
   local start = #track.devices
   type_text(d, "tape echo")
@@ -437,7 +510,7 @@ do
   end
   check(reopened == "", "the list of added plugins starts empty at each opening")
   key(d, "esc")
-  menu_entries[options_menu .. "Include Native Renoise Effects"]()
+  click_option(1)
 end
 
 -- Ctrl+Enter on instruments: the first goes to the selected slot when it
