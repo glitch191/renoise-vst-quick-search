@@ -13,9 +13,12 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
    typing goes to the search at once.
 4. Search: type "blkhl"-style letters, initials, a vendor name and a word with
    an accent. The list follows; the selected row is highlighted and the
-   columns stay aligned.
-5. Tab cycles All plugins, Effects only, Instruments only; the status line
-   says which.
+   columns stay aligned. Type a name with a mistake (two swapped letters):
+   the status line says "No exact match" and the closest name is selected.
+5. Tab cycles All plugins, Effects only, Instruments only, Native effects
+   only; the status line says which. With "Reopen with the last filter"
+   checked, the window opens again with the same filter, also after a
+   restart of Renoise; without it, with all plugins.
 6. Effect: with a device selected in the middle of the chain, Enter still
    inserts it at the end of the chain and closes the window. The line under
    the search says so. Ctrl + Z removes it.
@@ -27,9 +30,10 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
 9. Shift+Enter on an instrument: a new instrument slot appears right after
    the selected one, the plugin loads there, without a question.
 10. Enter opens the plugin's window after inserting an effect and after
-    loading an instrument (Shift+Enter too); Ctrl+Enter does not. The option
-    "Include Native Renoise Effects" adds Delay, EQ 10 and the others to the
-    search.
+    loading an instrument (Shift+Enter too); Ctrl+Enter does not. Native
+    effects (Delay, EQ 10...) are listed; unchecking "Native Renoise effects"
+    removes them at once, and Tab skips their filter. After a click on a
+    check box, typing still goes to the search.
 11. Ctrl+Enter: type "comp", Ctrl+Enter, then another effect, Ctrl+Enter, then
     a third one, Enter. The three effects are at the end of the chain in that
     order; the window listed them while it stayed open. Check that Renoise

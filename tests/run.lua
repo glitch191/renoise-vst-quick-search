@@ -14,6 +14,7 @@ local grouping = require("core.grouping")
 local json = require("core.json")
 local rank = require("core.rank")
 local usage = require("core.usage")
+local typo = require("core.typo")
 local textfit = require("core.textfit")
 local storage = require("storage")
 
@@ -149,6 +150,88 @@ do
 end
 
 --------------------------------------------------------------------------------
+-- typing mistakes
+
+do
+  equal(typo.allowed("eq"), 0, "2 letters: no mistake")
+  equal(typo.allowed("tap"), 1, "3 letters: one mistake")
+  equal(typo.allowed("black"), 1, "5 letters: one mistake")
+  equal(typo.allowed("wobble"), 2, "6 letters: two mistakes")
+  equal(typo.allowed("1176"), 0, "a number: no mistake")
+
+  equal(typo.prefix_distance("tape", "tape", 2), 0, "same text")
+  equal(typo.prefix_distance("tpe", "tape", 1), 1, "missing letter")
+  equal(typo.prefix_distance("taape", "tape", 1), 1, "extra letter")
+  equal(typo.prefix_distance("tale", "tape", 1), 1, "wrong letter")
+  equal(typo.prefix_distance("taep", "tape", 1), 1, "swapped letters count once")
+  equal(typo.prefix_distance("levle", "leveler", 1), 1, "beginning of a longer text")
+  equal(typo.prefix_distance("xyz", "tape", 2), nil, "too far")
+  equal(typo.prefix_distance("wobbler", "wob", 2), nil, "text too short")
+
+  -- Every pair of short words, against a plain recursive definition.
+  local function reference(a, b)
+    if a == "" or b == "" then
+      return #a + #b
+    end
+    local best = math.min(
+      reference(a:sub(1, -2), b) + 1,
+      reference(a, b:sub(1, -2)) + 1,
+      reference(a:sub(1, -2), b:sub(1, -2)) + (a:sub(-1) == b:sub(-1) and 0 or 1))
+    if #a > 1 and #b > 1 and a:sub(-1) == b:sub(-2, -2) and a:sub(-2, -2) == b:sub(-1) then
+      best = math.min(best, reference(a:sub(1, -3), b:sub(1, -3)) + 1)
+    end
+    return best
+  end
+  local words, from = { "" }, 1
+  for _ = 1, 4 do
+    local to = #words
+    for i = from, to do
+      words[#words + 1] = words[i] .. "a"
+      words[#words + 1] = words[i] .. "b"
+    end
+    from = to + 1
+  end
+  local wrong = 0
+  for _, a in ipairs(words) do
+    for _, b in ipairs(words) do
+      local expected = math.huge
+      for i = 0, #b do
+        expected = math.min(expected, reference(a, b:sub(1, i)))
+      end
+      for limit = 0, 2 do
+        local wanted = expected <= limit and expected or nil
+        if typo.prefix_distance(a, b, limit) ~= wanted then
+          wrong = wrong + 1
+        end
+      end
+    end
+  end
+  equal(wrong, 0, "same distances as the plain definition")
+
+  equal(first("wobbelr"), "Wobbler/Effect", "swapped letters")
+  equal(first("wibler"), "Wobbler/Effect", "two mistakes in a long word")
+  equal(first("blackhlal"), "Black Hall/Effect", "words typed without a space")
+  equal(first("tape wramer"), "Tape Warmer/Effect", "a mistake in one word only")
+  equal(first("snyth corp"), "Big Pad Synth/Instrument", "a mistake in the vendor")
+  equal(#rank.rank(records, "wobbelr", nil, rank.INSTRUMENT), 1, "mistakes with a kind filter")
+
+  local _, closest = rank.rank(records, "tape")
+  equal(closest, nil, "no tolerance when a name really matches")
+
+  local close = rank.build({
+    info("Audio/Effects/VST3/C1", "A: Marble"),
+    info("Audio/Effects/VST3/C2", "A: Warble"),
+    info("Audio/Effects/VST3/C3", "A: Warmer"),
+    info("Audio/Effects/VST3/C4", "A: Comp 1176"),
+  }, {}, {})
+  local list, position = rank.rank(close, "warbel")
+  equal(names_of(list), "Marble/Effect, Warble/Effect, Warmer/Effect", "similar names in alphanumeric order")
+  equal(position, 2, "the closest name is pointed out")
+  equal(#rank.rank(close, "warble"), 1, "exact spelling: similar names left out")
+  equal(#rank.rank(close, "1178"), 0, "another model number does not match")
+end
+
+--------------------------------------------------------------------------------
 -- alphanumeric order
 
 do
@@ -182,6 +265,9 @@ do
     equal(delay.format, "Native", "native effect format")
     equal(delay.path, "Audio/Effects/Native/Delay", "native effect path")
   end
+  equal(names_of(rank.rank(with, "", nil, rank.NATIVE)), "Delay/Effect", "native effects only")
+  equal(#rank.rank(without, "", nil, rank.NATIVE), 0, "no native effect without the option")
+  equal(#rank.rank(with, "delay", nil, rank.EFFECT), 1, "native effects are effects too")
   equal(rank.rank(with, "renoise", 10)[1].name, "Delay", "native effects match the vendor Renoise")
 end
 
@@ -191,10 +277,18 @@ end
 do
   check(usage.sanitize({ version = 99 }) == nil, "newer data version is rejected")
   check(usage.sanitize("text") == nil, "non-object data is rejected")
-  check(usage.new().settings.include_native == false, "options are off by default")
-  check(usage.sanitize({ version = 1, settings = { include_native = true } }).settings.include_native == true,
-    "an option set to true is kept")
-  check(usage.sanitize({ version = 1, settings = { include_native = "yes" } }).settings.include_native == false,
+  check(usage.new().settings.include_native == true, "native effects included by default")
+  check(usage.sanitize({ version = 2, settings = { include_native = false } }).settings.include_native == false,
+    "an option turned off is kept")
+  local old = usage.sanitize({ version = 1, settings = { include_native = false }, usage = { a = { count = 3 } } })
+  check(old.settings.include_native == true, "version 1 data gets the new default")
+  equal(old.usage.a.count, 3, "version 1 counters kept")
+  check(usage.new().settings.remember_filter == false, "last filter not remembered by default")
+  equal(usage.new().last_filter, "all", "all plugins at first")
+  equal(usage.sanitize({ version = 2, last_filter = "effects" }).last_filter, "effects", "last filter kept")
+  equal(usage.sanitize({ version = 2, last_filter = 3 }).last_filter, "all", "wrong last filter dropped")
+  equal(old.version, 2, "version 1 data is upgraded")
+  check(usage.sanitize({ version = 2, settings = { include_native = "yes" } }).settings.include_native == true,
     "a non boolean option is dropped")
   check(usage.sanitize({ version = 1, settings = { open_editor = true } }).settings.open_editor == nil,
     "the old editor option is dropped")
@@ -259,6 +353,14 @@ do
   end
   local per_run_ms = (os.clock() - started) * 1000 / 10
   check(per_run_ms < 50, ("ranking 1000 records takes %.2f ms"):format(per_run_ms))
+
+  started = os.clock()
+  for _ = 1, 10 do
+    rank.rank(big, "plguni nubmer")
+  end
+  per_run_ms = (os.clock() - started) * 1000 / 10
+  check(per_run_ms < 50, ("1000 records with typing mistakes takes %.2f ms"):format(per_run_ms))
+  print(("1000 records with typing mistakes: %.2f ms"):format(per_run_ms))
 end
 
 print(("%d passed, %d failed"):format(passed, failed))

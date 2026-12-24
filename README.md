@@ -17,6 +17,9 @@ keys and press Enter:
   contains it, matches its initials ("bh" for Black Hall) or contains its
   letters in order ("blkhl"). Words also match the vendor and the kind
   ("instrument"). Several words must all match.
+- Typing mistakes are forgiven: "kotelnikvo" finds Kotelnikov. When no plugin
+  really matches, the list shows the names a few mistakes away and selects
+  the closest one (see [Typing mistakes](#typing-mistakes)).
 - Plugins are listed in alphanumeric order (numbers by value: "EQ 2" before
   "EQ 10"). Every match is listed; the list scrolls with the arrow keys,
   Page Up and Page Down, the mouse wheel or the scroll bar.
@@ -26,7 +29,8 @@ keys and press Enter:
   was added. It works for instruments too: the first one goes to the
   selected slot if it is empty, the next ones each to a new slot, without
   any question.
-- Tab switches between all plugins, effects only and instruments only.
+- Tab switches between all plugins, effects only, instruments only and native
+  Renoise effects only.
 - A line under the search says where the selected plugin will go: "Goes to
   the end of Track 01's DSP chain", "Goes to instrument 03 (empty)" or
   "Replaces instrument 03 Piano. Shift+Enter or Ctrl+Enter: new slot".
@@ -35,8 +39,8 @@ keys and press Enter:
   without a question.
 - Enter also opens the plugin's window (when it has one), for effects and
   instruments. Ctrl+Enter does not, so the search keeps the keyboard.
-- An option includes the native Renoise effects (Delay, Bus Compressor,
-  EQ 10...) in the search.
+- The native Renoise effects (Delay, Bus Compressor, EQ 10...) are included
+  in the search; a check box leaves them out.
 - VST and VST3 builds of the same plugin are listed once (VST3 preferred).
 - Ctrl + Z undoes an insertion.
 
@@ -88,7 +92,7 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 | Shift+Enter | Load an instrument in a new slot, right after the selected one, and open its window (for an effect, same as Enter) |
 | Ctrl+Enter | Insert and keep the window open with an empty search, for the next plugin, without opening the plugin's window. An instrument goes to the selected slot if it is empty, otherwise to a new slot |
 | Ctrl+Shift+Enter | Load an instrument in a new slot and keep the window open |
-| Tab | Switch between all plugins, effects only, instruments only |
+| Tab | Switch between all plugins, effects only (native ones too), instruments only, native effects only |
 | Backspace | Delete the last letter |
 | Delete | Clear the search |
 | Esc | Close the window |
@@ -96,14 +100,34 @@ The window can also be opened from **Tools > VST Quick Search > Open...**.
 A click on a plugin name inserts it too. Shortcuts with Ctrl or Alt go on to
 Renoise.
 
+### Typing mistakes
+
+When no plugin really contains what you typed, each word is compared with the
+words of the plugin and vendor names using the edit distance (Levenshtein
+distance with swapped letters, also called optimal string alignment). A
+missing, extra or wrong letter, or two swapped neighbor letters, counts as
+one mistake:
+
+| Length of the word | Mistakes allowed |
+| ------------------ | ---------------- |
+| 1 or 2 letters | 0 |
+| 3 to 5 letters | 1 |
+| 6 letters or more | 2 |
+| Number ("1176") | 0 |
+
+The comparison works while you type, and ignores missing spaces
+("blackhoel" finds Black Hole). The status line then says "No exact match",
+the list stays in alphanumeric order and the closest name is selected. As
+soon as a plugin really matches, similar names are left out.
+
 ### Options
 
-In **Tools > VST Quick Search > Options**, shown with a check mark when on
-and kept between sessions (off by default):
+Two check boxes under the list, kept between sessions:
 
-| Option | Effect |
-| ------ | ------ |
-| Include Native Renoise Effects | Lists the native Renoise effects too, with "Renoise" as their vendor. |
+| Option | Default | Effect |
+| ------ | ------- | ------ |
+| Native Renoise effects | On | Lists the native Renoise effects too, with "Renoise" as their vendor. When off, Tab skips the native effects. |
+| Reopen with the last filter | Off | Opens the window with the filter last chosen with Tab, even after a restart of Renoise. When off, the window always opens with all plugins. |
 
 ### Rescanning
 
@@ -114,7 +138,7 @@ again when a song is loaded.
 
 ## Your data
 
-The tool stores its option and usage counters (how many times and
+The tool stores its options, the last filter and usage counters (how many times and
 when each plugin was inserted; they do not change the order of the list),
 in:
 
@@ -140,7 +164,8 @@ tool/                    The tool itself; its content is the .xrnx file
   devices.lua            Plugin lists, effect insertion, instrument loading
   storage.lua            Usage counters file
   core/                  Pure Lua logic, no Renoise API (tested)
-    rank.lua             Records and search ranking
+    rank.lua             Records and search
+    typo.lua             Tolerance to typing mistakes (edit distance)
     usage.lua            Usage counters
     grouping.lua         Merges VST and VST3 builds
     names.lua            Name normalization, vendor and format detection

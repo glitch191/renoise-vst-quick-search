@@ -82,11 +82,19 @@ function app.target_text(kind)
   return devices.target_text(kind)
 end
 
-local function save()
+-- Write the user data: options, last filter and usage counters.
+function app.save()
   local saved, err = storage.save(app.data)
   if not saved then
     status("could not save the settings and usage counters (" .. tostring(err) .. ").")
   end
+end
+
+-- Change an on/off option (see core/usage.lua) from the window.
+function app.set_option(setting, value)
+  app.data.settings[setting] = value
+  app.save()
+  refresh()
 end
 
 -- Insert an effect or load an instrument. Returns true on success.
@@ -109,7 +117,7 @@ function app.insert(record, options)
     return false
   end
   usage.record(app.data, record.key, os.date("%Y-%m-%d %H:%M:%S"))
-  save()
+  app.save()
   refresh()
   status((record.kind == rank.INSTRUMENT and "loaded " or "inserted ") .. record.name .. ".")
   return true
@@ -138,25 +146,6 @@ quick.init(app)
 
 tool:add_menu_entry { name = MAIN_MENU .. ":Open...", invoke = function() app.open() end }
 tool:add_menu_entry { name = MAIN_MENU .. ":Rescan Plugins", invoke = function() app.rescan() end }
-
--- On/off options, shown with a check mark and saved with the usage counters.
-local OPTIONS = {
-  { setting = "include_native", label = "Include Native Renoise Effects" },
-}
-for _, option in ipairs(OPTIONS) do
-  local setting = option.setting
-  tool:add_menu_entry {
-    name = MAIN_MENU .. ":Options:" .. option.label,
-    invoke = function()
-      app.data.settings[setting] = not app.data.settings[setting]
-      save()
-      refresh()
-    end,
-    selected = function()
-      return app.data.settings[setting] == true
-    end,
-  }
-end
 
 -- Assignable in Renoise's preferences, Keys tab. Scoped bindings only fire
 -- while that part of Renoise has the keyboard focus.

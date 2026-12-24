@@ -7,11 +7,14 @@
 
 local names = require("core.names")
 local grouping = require("core.grouping")
+local typo = require("core.typo")
 
 local M = {}
 
 M.EFFECT = "Effect"
 M.INSTRUMENT = "Instrument"
+-- Only a filter for M.rank: the kind of a native effect is M.EFFECT.
+M.NATIVE = "Native"
 M.NATIVE_VENDOR = "Renoise"
 
 -- A native Renoise effect: "Audio/Effects/Native/<name>".
@@ -38,7 +41,7 @@ end
 
   usage: { [key] = { count, last } } (see core/usage.lua), may be nil.
   Each record: { key, name, vendor, kind, path, paths, format,
-  is_favorite, use_count, last_used, haystack }.
+  is_favorite, use_count, last_used, haystack, starts }.
 ]]
 function M.build(effect_infos, instrument_infos, usage, preferred_format, options)
   usage = usage or {}
@@ -63,6 +66,10 @@ function M.build(effect_infos, instrument_infos, usage, preferred_format, option
       end
     end
     for _, plugin in ipairs(plugins) do
+      local starts = typo.starts(names.fold(plugin.name))
+      for _, start in ipairs(typo.starts(names.fold(plugin.vendor))) do
+        starts[#starts + 1] = start
+      end
       -- One key per kind: an effect and an instrument may share a name.
       local key = kind .. "|" .. plugin.key
       local used = usage[key]
@@ -78,6 +85,7 @@ function M.build(effect_infos, instrument_infos, usage, preferred_format, option
         use_count = used and used.count or 0,
         last_used = used and used.last or "",
         haystack = names.fold(plugin.name .. " " .. plugin.vendor .. " " .. kind),
+        starts = starts,
       }
     end
   end
@@ -168,51 +176,127 @@ local function name_score(name, word)
   return math.max(1, 30 - (span - #word))
 end
 
+-- True when a record belongs to a filter: nil (all), a kind or M.NATIVE.
+local function in_filter(record, kind)
+  if kind == M.NATIVE then
+    return record.format == "Native"
+  end
+  return not kind or record.kind == kind
+end
+
+-- From this score of name_score up, a word is really in the name; below,
+-- its letters are only scattered in it.
+local CLEAR = 40
+
+-- Costs of a word in a search with typing mistakes, next to 0 for a clear
+-- match and 1 or 2 for the number of mistakes. Letters in order from the
+-- start of a word ("blkhl") are a likely abbreviation; scattered letters
+-- are mostly there by accident.
+local ABBREVIATION_COST = 0.5
+local SCATTERED_COST = 3
+
+local function starts_a_word(name, letter)
+  return name:sub(1, 1) == letter or name:find("[%s%-_%(]" .. letter:gsub("%p", "%%%0")) ~= nil
+end
+
+-- How a record matches the query words without any mistake: "clear" when
+-- every word is really there, "loose" when some are only letters in order,
+-- nil when a word is missing.
+local function match(record, name, tokens)
+  local result = "clear"
+  for _, token in ipairs(tokens) do
+    local score = name_score(name, token)
+    if not (score and score >= CLEAR) and not record.haystack:find(token, 1, true) then
+      if not score then
+        return nil
+      end
+      result = "loose"
+    end
+  end
+  return result
+end
+
+-- Total cost of the query words for a record, typing mistakes allowed (see
+-- core/typo.lua), or nil when a word has too many mistakes. The second
+-- result tells whether a mistake was needed.
+local function typo_cost(record, name, tokens)
+  local total, mistaken = 0, false
+  for _, token in ipairs(tokens) do
+    local score = name_score(name, token)
+    local cost
+    if (score and score >= CLEAR) or record.haystack:find(token, 1, true) then
+      cost = 0
+    else
+      if score then
+        cost = starts_a_word(name, token:sub(1, 1)) and ABBREVIATION_COST or SCATTERED_COST
+      end
+      local distance = typo.distance(token, record.starts)
+      if distance and distance < (cost or math.huge) then
+        cost = distance
+        mistaken = true
+      end
+    end
+    if not cost then
+      return nil
+    end
+    total = total + cost
+  end
+  return total, mistaken
+end
+
 --[[
   Records matching a query, in alphanumeric order of their name, at most
   limit of them (all when limit is nil).
 
-  kind: nil for all plugins, or M.EFFECT or M.INSTRUMENT.
+  kind: nil for all plugins, M.EFFECT (native effects too), M.INSTRUMENT, or
+  M.NATIVE for the native effects alone.
   Every word of the query must match the name (see name_score) or appear in
-  the vendor or kind. The scores only decide what matches; the order is
-  always alphanumeric (see M.less), so the list stays predictable.
+  the vendor or kind. When no record really contains every word, records
+  whose name or vendor is a few typing mistakes away are added.
+
+  The order is always alphanumeric (see M.less), so the list stays
+  predictable. When typing mistakes were needed, the second result is the
+  position of the closest record in the list; otherwise it is nil.
 ]]
 function M.rank(records, query, limit, kind)
   local tokens = M.tokens(query or "")
-  local scored = {}
+  local candidates, matched, clear = {}, {}, #tokens == 0
 
   for _, record in ipairs(records) do
-    if not kind or record.kind == kind then
-      local score = 0
-      if #tokens > 0 then
-        local name = names.fold(record.name)
-        for _, token in ipairs(tokens) do
-          local best = name_score(name, token)
-          if not best and record.haystack:find(token, 1, true) then
-            best = 10
-          end
-          if not best then
-            score = nil
-            break
-          end
-          score = score + best
-        end
-      end
-      if score then
-        scored[#scored + 1] = { record = record, score = score }
+    if in_filter(record, kind) then
+      local name = names.fold(record.name)
+      local how = match(record, name, tokens)
+      clear = clear or how == "clear"
+      candidates[#candidates + 1] = { record = record, name = name }
+      if how then
+        matched[#matched + 1] = record
       end
     end
   end
 
-  table.sort(scored, function(a, b)
-    return M.less(a.record, b.record)
-  end)
-
-  local result = {}
-  for i = 1, math.min(limit or #scored, #scored) do
-    result[i] = scored[i].record
+  local costs, mistaken = {}, false
+  if not clear then
+    matched = {}
+    for _, candidate in ipairs(candidates) do
+      local cost, needed = typo_cost(candidate.record, candidate.name, tokens)
+      if cost then
+        matched[#matched + 1] = candidate.record
+        costs[candidate.record] = cost
+        mistaken = mistaken or needed
+      end
+    end
   end
-  return result
+
+  table.sort(matched, M.less)
+
+  local result, closest = {}, nil
+  for i = 1, math.min(limit or #matched, #matched) do
+    result[i] = matched[i]
+    if mistaken and (not closest or costs[matched[i]] < costs[matched[closest]]) then
+      closest = i
+    end
+  end
+  return result, closest
 end
 
 return M

@@ -4,7 +4,8 @@
   The Quick Search window, opened by a key binding. Type a few letters of
   a plugin name, choose with Up and Down, press Enter to insert the plugin
   and close the window, or Esc to close it. Tab switches between all
-  plugins, effects only and instruments only. Shift+Enter loads an
+  plugins, effects only, instruments only and, when they are included,
+  native Renoise effects only. Shift+Enter loads an
   instrument in a new slot instead of the selected one. A line under the
   search says where the selected plugin would go. Enter and Shift+Enter
   also open the plugin's window, when it has one. Ctrl+Enter inserts and
@@ -40,11 +41,21 @@ local TEXT_PADDING = 4
 local SCROLLBAR_WIDTH = 16
 local WHEEL_STEP = 3
 
--- Tab cycles through these filters.
+-- Tab cycles through these filters. The last one is skipped when native
+-- effects are not included. The ids are saved in the user data.
 local FILTERS = {
-  { label = "All plugins", kind = nil },
-  { label = "Effects only", kind = rank.EFFECT },
-  { label = "Instruments only", kind = rank.INSTRUMENT },
+  { id = "all", label = "All plugins", kind = nil },
+  { id = "effects", label = "Effects only", kind = rank.EFFECT },
+  { id = "instruments", label = "Instruments only", kind = rank.INSTRUMENT },
+  { id = "native", label = "Native effects only", kind = rank.NATIVE },
+}
+
+-- Options shown as check boxes under the list.
+local OPTIONS = {
+  { setting = "include_native", label = "Native Renoise effects", width = 150,
+    tooltip = "List the native Renoise effects too" },
+  { setting = "remember_filter", label = "Reopen with the last filter", width = 200,
+    tooltip = "Open the window with the last filter chosen with Tab" },
 }
 
 local app
@@ -86,6 +97,9 @@ local function status_text()
       return "Added: " .. table.concat(state.added, ", ") .. ". Type the next one, or Esc."
     end
     return filter .. ". Type a few letters of a plugin name."
+  end
+  if state.similar then
+    return ("%s. No exact match, %d similar %s."):format(filter, count, count == 1 and "name" or "names")
   end
   return ("%s. %d %s."):format(filter, count, count == 1 and "match" or "matches")
 end
@@ -135,9 +149,44 @@ local function redraw()
   end
 end
 
+local function filter_available(index)
+  return FILTERS[index].kind ~= rank.NATIVE or app.data.settings.include_native
+end
+
+local function next_filter()
+  repeat
+    state.filter = (state.filter % #FILTERS) + 1
+  until filter_available(state.filter)
+  -- Saved right away: Renoise does not tell when the window is closed with
+  -- the mouse.
+  app.data.last_filter = FILTERS[state.filter].id
+  if app.data.settings.remember_filter then
+    app.save()
+  end
+end
+
+-- The filter to open the window with: the last one used when the option is
+-- on, all plugins otherwise.
+local function initial_filter()
+  if app.data.settings.remember_filter then
+    for i, filter in ipairs(FILTERS) do
+      if filter.id == app.data.last_filter then
+        return i
+      end
+    end
+  end
+  return 1
+end
+
 local function update_results(keep_key)
-  state.results = rank.rank(app.records, state.query, nil, FILTERS[state.filter].kind)
-  state.selected = 1
+  if not filter_available(state.filter) then
+    state.filter = 1
+  end
+  local closest
+  state.results, closest = rank.rank(app.records, state.query, nil, FILTERS[state.filter].kind)
+  -- After a typing mistake, the closest name is selected in the list.
+  state.similar = closest ~= nil
+  state.selected = closest or 1
   state.offset = 0
   if keep_key then
     for i, record in ipairs(state.results) do
@@ -210,7 +259,7 @@ local function key_handler(dlg, key)
     state.selected = state.selected + ROWS
     redraw()
   elseif key.name == "tab" and plain then
-    state.filter = (state.filter % #FILTERS) + 1
+    next_filter()
     update_results()
   elseif key.name == "back" and plain then
     state.query = drop_last_char(state.query)
@@ -277,6 +326,18 @@ local function build_content()
     list:add_child(vb:row { spacing = VB.DEFAULT_CONTROL_SPACING, row.name, row.kind, row.vendor })
   end
 
+  local options = vb:row { spacing = VB.DEFAULT_CONTROL_SPACING }
+  for _, option in ipairs(OPTIONS) do
+    options:add_child(vb:checkbox {
+      value = app.data.settings[option.setting],
+      tooltip = option.tooltip,
+      notifier = function(value)
+        app.set_option(option.setting, value)
+      end,
+    })
+    options:add_child(vb:text { text = option.label, width = option.width, tooltip = option.tooltip })
+  end
+
   return vb:column {
     margin = VB.DEFAULT_DIALOG_MARGIN,
     spacing = VB.DEFAULT_CONTROL_SPACING,
@@ -290,6 +351,7 @@ local function build_content()
       list,
       views.scrollbar,
     },
+    options,
     vb:text {
       text = "Enter: insert. Ctrl+Enter: insert, stay open. Shift+Enter: new slot. Tab: filter.",
       style = "disabled",
@@ -315,15 +377,16 @@ function M.init(application)
   table.insert(app.listeners, on_records_changed)
 end
 
--- Open the window with an empty search, or bring it to the front.
+-- Open the window, or bring it to the front.
 function M.show()
   if is_open() then
     dialog:show()
     return
   end
-  -- Every opening starts fresh: empty search, all plugins.
+  -- Every opening starts with an empty search, and with all plugins unless
+  -- the last filter is remembered.
   state.query = ""
-  state.filter = 1
+  state.filter = initial_filter()
   state.added = {}
   local content = build_content()
   update_results()

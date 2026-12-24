@@ -6,25 +6,27 @@
   and on/off settings.
 
     {
-      version = 1,
-      settings = { include_native = false },
+      version = 2,
+      settings = { include_native = true, remember_filter = false },
+      last_filter = "all",
       usage = { [record key] = { count = 3, last = "2026-12-15 21:04:11" } },
     }
 ]]
 
 local M = {}
 
-M.DATA_VERSION = 1
+-- Version 2: native effects are included by default.
+M.DATA_VERSION = 2
 
--- On/off settings, all off by default.
-M.SETTINGS = { "include_native" }
+-- On/off settings and their default value.
+M.DEFAULTS = { include_native = true, remember_filter = false }
 
 function M.new()
   local settings = {}
-  for _, key in ipairs(M.SETTINGS) do
-    settings[key] = false
+  for key, value in pairs(M.DEFAULTS) do
+    settings[key] = value
   end
-  return { version = M.DATA_VERSION, settings = settings, usage = {} }
+  return { version = M.DATA_VERSION, settings = settings, last_filter = "all", usage = {} }
 end
 
 -- A clean copy of decoded data, or nil and a message. Never raises.
@@ -36,12 +38,17 @@ function M.sanitize(data)
     return nil, "the data version is missing or newer than this tool"
   end
   local clean = M.new()
-  if type(data.settings) == "table" then
-    for _, key in ipairs(M.SETTINGS) do
-      if data.settings[key] == true then
-        clean.settings[key] = true
+  -- Version 1 wrote every option, off by default, whether or not the user
+  -- had touched it: its settings give way to the new defaults.
+  if data.version >= 2 and type(data.settings) == "table" then
+    for key in pairs(M.DEFAULTS) do
+      if type(data.settings[key]) == "boolean" then
+        clean.settings[key] = data.settings[key]
       end
     end
+  end
+  if type(data.last_filter) == "string" then
+    clean.last_filter = data.last_filter
   end
   if type(data.usage) == "table" then
     for key, entry in pairs(data.usage) do
