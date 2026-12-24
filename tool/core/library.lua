@@ -11,7 +11,7 @@ local names = require("core.names")
 local M = {}
 
 -- Names shorter than this are too common to match without the vendor.
-local MIN_NAME_ONLY = 8
+M.MIN_NAME_ONLY = 8
 
 -- Letters and digits only.
 local function squash(s)
@@ -36,9 +36,11 @@ local function same_vendor(a, b)
   return a ~= "" and b ~= "" and (a:find(b, 1, true) ~= nil or b:find(a, 1, true) ~= nil)
 end
 
+M.same_vendor = same_vendor
+
 --[[
   Builds the lookup tables:
-    tags     tag name -> { category }
+    tags     tag name -> { category, description }
     names    the tag names, in the order of the list
     plugins  key -> list of { vendor, tag, strict }
   Also returns the list of problems found (unknown tags, contradictions)
@@ -51,7 +53,7 @@ function M.build(tag_list, vendors)
     if index.tags[entry[1]] then
       problems[#problems + 1] = ("duplicate tag '%s'"):format(entry[1])
     end
-    index.tags[entry[1]] = { category = entry[2] }
+    index.tags[entry[1]] = { category = entry[2], description = entry[3] }
     index.names[#index.names + 1] = entry[1]
   end
   for _, block in ipairs(vendors) do
@@ -108,7 +110,7 @@ function M.find(index, name, vendor)
   end
   for _, entry in ipairs(found) do
     if not entry.strict
-      and (#key >= MIN_NAME_ONLY or vendor == "Unknown" or vendor == "") then
+      and (#key >= M.MIN_NAME_ONLY or vendor == "Unknown" or vendor == "") then
       return entry, false
     end
   end

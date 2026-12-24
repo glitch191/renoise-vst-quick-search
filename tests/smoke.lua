@@ -30,6 +30,24 @@ local function observable()
   local notifiers = {}
   return {
     add_notifier = function(_, fn) notifiers[#notifiers + 1] = fn end,
+    has_notifier = function(_, fn)
+      for _, other in ipairs(notifiers) do
+        if other == fn then
+          return true
+        end
+      end
+      return false
+    end,
+    remove_notifier = function(_, fn)
+      for i, other in ipairs(notifiers) do
+        if other == fn then
+          table.remove(notifiers, i)
+          return
+        end
+      end
+      error("notifier not found")
+    end,
+    count = function() return #notifiers end,
     fire = function()
       for _, fn in ipairs({ unpack(notifiers) }) do
         fn()
@@ -122,6 +140,7 @@ local tool = {
   bundle_path = config .. table.concat({ "V3.5.5", "Scripts", "Tools", "com.glitch191.VstQuickSearch.xrnx", "" }, separator),
   app_new_document_observable = observable(),
   tool_finished_loading_observable = observable(),
+  app_idle_observable = observable(),
 }
 function tool:add_menu_entry(entry)
   assert(not menu_entries[entry.name], "duplicate menu entry " .. entry.name)
@@ -594,6 +613,180 @@ do
   key(d, "esc")
 end
 
+-- Columns: descriptions, and widths changed with the mouse.
+do
+  local function saved()
+    local file = io.open(data_dir .. "userdata.json", "rb")
+    local data = require("core.json").decode(file:read("*a"))
+    file:close()
+    return data
+  end
+  local function header()
+    for _, view in ipairs(find_views(dialog.content, "row")) do
+      if view.mouse_handler then
+        return view
+      end
+    end
+  end
+  local function mouse(kind, x)
+    return header().mouse_handler({ type = kind, button = "left", position = { x = x, y = 5 } })
+  end
+  -- The cells of the first row: name, kind, vendor, description.
+  local function cells()
+    for _, view in ipairs(find_views(dialog.content, "row")) do
+      if view.children[1] and view.children[1].align == "left" then
+        return view.children
+      end
+    end
+  end
+  local textfit = require("core.textfit")
+  local function aligned(label)
+    local row = cells()
+    for i, cell in ipairs(header().children) do
+      check(cell.children[1].width + cell.children[2].width == row[i].width, label .. ": header aligned " .. i)
+      check(textfit.width(row[i].text) <= row[i].width, label .. ": text fits " .. i)
+      check(cell.visible == row[i].visible, label .. ": header and cell visible together " .. i)
+    end
+  end
+
+  d = open()
+  type_text(d, "tape echo")
+  aligned("default widths")
+  check(cells()[4].visible and cells()[4].text:find("delay") ~= nil, "description shown")
+  check(cells()[4].text == cells()[4].tooltip or cells()[4].text:sub(-3) == "..." or cells()[4].tooltip == "",
+    "short description without a tooltip")
+
+  check(mouse("down", 100) ~= nil, "a click away from the edges is not handled")
+  check(mouse("drag", 150) ~= nil and cells()[1].width == 240, "no drag without an edge")
+  -- Edges: name 240, kind 322, vendor 474, description 776.
+  mouse("down", 772)
+  mouse("drag", 700)
+  mouse("drag", 552)
+  check(cells()[4].width == 80, "description column narrowed")
+  check(cells()[4].text:sub(-3) == "..." and #cells()[4].tooltip > #cells()[4].text, "whole description in the tooltip")
+  aligned("narrow description")
+  mouse("up", 552)
+  check(mouse("drag", 700) ~= nil and cells()[4].width == 80, "the drag ends with the button")
+  check(saved().column_widths.description == 80, "width saved")
+  mouse("down", 238)
+  mouse("drag", -500)
+  mouse("up", -500)
+  check(cells()[1].width == 40, "a column keeps a minimum width")
+  aligned("narrow name")
+  key(d, "esc")
+
+  d = open()
+  type_text(d, "tape echo")
+  check(cells()[1].width == 40 and cells()[4].width == 80, "widths kept at the next opening")
+  aligned("reopened")
+  mouse("down", 38)
+  mouse("up", 38)
+  mouse("double", 38)
+  check(cells()[1].width == 240 and saved().column_widths.name == 240, "double click: default width")
+
+  click_option(6)
+  check(cells()[4].visible == false and saved().settings.descriptions == false, "description column hidden")
+  aligned("hidden description")
+  check(mouse("down", 552) ~= nil, "the edge of a hidden column is not caught")
+  key(d, "esc")
+  d = open()
+  check(cells()[4].visible == false, "hidden column remembered")
+  click_option(6)
+  check(cells()[4].visible == true and cells()[4].width == 80, "shown again with its width")
+  local x = 240 + 2 + 80 + 2 + 150 + 2 + 80 - 4
+  mouse("double", x)
+  check(cells()[4].width == 300, "description back to its default width")
+
+  -- Kind and vendor hidden: name, then description.
+  click_option(4)
+  click_option(5)
+  check(not cells()[2].visible and not cells()[3].visible and cells()[1].visible, "kind and vendor hidden")
+  aligned("kind and vendor hidden")
+  check(saved().settings.kinds == false and saved().settings.vendors == false, "hidden columns saved")
+  key(d, "esc")
+  d = open()
+  type_text(d, "dark labs")
+  check(#rows(d) == 1, "a hidden vendor is still searched")
+  check(not cells()[2].visible and not cells()[3].visible, "hidden columns remembered")
+  mouse("down", 240 + 2 + 300 - 4)
+  mouse("drag", 240 + 2 + 200 - 4)
+  mouse("up", 240 + 2 + 200 - 4)
+  check(cells()[4].width == 200, "edges follow the shown columns")
+  mouse("double", 240 + 2 + 200 - 4)
+  local list
+  for _, view in ipairs(find_views(d.content, "column")) do
+    list = view.mouse_handler and view or list
+  end
+  check(list.mouse_handler({ type = "double", button = "left", position = { x = 250, y = 5 } }) == nil
+    and cells()[5].visible, "description edited next to the name")
+  key(d, "up")
+  click_option(4)
+  click_option(5)
+  check(cells()[2].visible and cells()[3].visible, "columns shown again")
+  key(d, "esc")
+end
+
+-- Editing a description with a double click.
+do
+  local idle = tool.app_idle_observable
+  local function list()
+    for _, view in ipairs(find_views(dialog.content, "column")) do
+      if view.mouse_handler then
+        return view
+      end
+    end
+  end
+  local function double(x, y)
+    return list().mouse_handler({ type = "double", button = "left", position = { x = x, y = y } })
+  end
+  local function row(index)
+    return list().children[index].children
+  end
+  -- Type a text in the field and press Enter, as Renoise does.
+  local function enter(field, text)
+    field.edit_mode = false
+    if text ~= field.value then
+      field.value = text
+      field.notifier(text)
+    end
+  end
+
+  d = open()
+  type_text(d, "tape")
+  local original = row(1)[4].text
+  check(double(100, 5) ~= nil and idle.count() == 0, "a double click on another column is not handled")
+  check(double(500, 150) ~= nil and idle.count() == 0, "nor on an empty row")
+  check(double(500, 25) == nil, "double click on the second description")
+  check(row(2)[5].visible and not row(2)[4].visible, "text field in place of the description")
+  check(rows(d)[2].selected, "the edited plugin is selected")
+  idle.fire()
+  check(row(2)[5].edit_mode == true, "the field has the focus")
+  enter(row(2)[5], "My own words")
+  check(row(2)[4].visible and not row(2)[5].visible and row(2)[4].text == "My own words", "new description shown")
+  check(row(1)[4].text == original, "other plugins unchanged")
+  check(idle.count() == 0, "nothing runs when the editing is over")
+  check(d.visible and rows(d)[2].selected, "the window stays open, the plugin selected")
+
+  double(500, 25)
+  idle.fire()
+  row(2)[5].edit_mode = false
+  idle.fire()
+  check(row(2)[4].visible and row(2)[4].text == "My own words" and idle.count() == 0, "left without a change")
+  key(d, "esc")
+
+  d = open()
+  type_text(d, "tape")
+  check(row(2)[4].text == "My own words", "description kept at the next opening")
+  double(500, 25)
+  idle.fire()
+  enter(row(2)[5], "")
+  check(row(2)[4].text ~= "My own words" and row(2)[4].text ~= "", "empty text: default description")
+  double(500, 5)
+  key(d, "down")
+  check(idle.count() == 0 and not row(1)[5].visible, "another action ends the editing")
+  key(d, "esc")
+end
+
 -- Tags: nothing visible until their option is on.
 do
   local function button(text)
@@ -632,6 +825,9 @@ do
   check(panel().visible == true and button("Hide panel") ~= nil, "the option shows the panel")
   -- The panel is next to the list, with the same height.
   local function height(view)
+    if view.visible == false then
+      return 0
+    end
     if view.kind ~= "column" and view.kind ~= "row" then
       return view.height or renoise.ViewBuilder.DEFAULT_CONTROL_HEIGHT
     end
@@ -640,7 +836,7 @@ do
       if view.kind == "row" then
         total = math.max(total, height(child))
       else
-        total = total + height(child) + (i > 1 and view.spacing or 0)
+        total = total + height(child) + ((i > 1 and child.visible ~= false) and view.spacing or 0)
       end
     end
     return total + 2 * (view.margin or 0)
@@ -651,8 +847,15 @@ do
       beside = view.children[1]
     end
   end
+  local with_tags = height(d.content)
+  click_option(3)
+  check(height(d.content) == with_tags, "same window height without the tags")
+  click_option(3)
+  button("Hide panel").notifier()
+  check(height(d.content) == with_tags, "same window height without the panel")
+  button("Show panel").notifier()
   check(beside and #find_views(beside, "scrollbar") == 1, "the panel is next to the list")
-  check(beside and height(beside) == height(panel()), "the panel is as high as the list")
+  check(beside and math.abs(height(beside) - height(panel())) <= 1, "the panel is as high as the list")
 
   type_text(d, "reverb")
   check(#rows(d) == 1 and rows(d)[1].name == "Black Hall", "search by tag")

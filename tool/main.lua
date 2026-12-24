@@ -15,6 +15,7 @@ local usage = require("core.usage")
 local tags = require("core.tags")
 local tagging = require("core.tagging")
 local tag_data = require("core.tag_data")
+local describe = require("core.describe")
 local storage = require("storage")
 local tag_file = require("tag_file")
 local devices = require("devices")
@@ -47,11 +48,15 @@ local function status(message)
   renoise.app():show_status(TOOL_NAME .. ": " .. message)
 end
 
+-- Give their tags and descriptions to the records, when one of them is used.
 local function refresh_tags()
+  local settings = app.data.settings
   app.known_tags = nil
-  if app.data.settings.tags then
+  if settings.tags or settings.descriptions then
     tag_library = tag_library or tagging.load()
-    tagging.apply(app.records, app.tag_data, tag_library)
+    tagging.apply(app.records, app.tag_data, tag_library, app.data.descriptions)
+  end
+  if settings.tags then
     app.known_tags = tags.known(app.records)
   end
 end
@@ -114,7 +119,8 @@ function app.target_text(kind)
   return devices.target_text(kind)
 end
 
--- Write the user data: options, last filter and usage counters.
+-- Write the user data: options, column widths, descriptions,
+-- last filter and usage counters.
 function app.save()
   local saved, err = storage.save(app.data)
   if not saved then
@@ -128,6 +134,18 @@ function app.set_option(setting, value)
   if setting == "tags" and value then
     load_tags()
   end
+  app.save()
+  refresh()
+end
+
+-- Replace the description of a plugin, for all its channel layouts. An empty
+-- text, or the default one, goes back to the default.
+function app.set_description(record, text)
+  text = describe.clean(text)
+  if text == "" or text == record.default_description then
+    text = nil
+  end
+  app.data.descriptions[record.tag_key] = text
   app.save()
   refresh()
 end
