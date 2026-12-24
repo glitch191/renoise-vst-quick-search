@@ -47,3 +47,15 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     the selected row stays visible.
 15. Scaling: in Renoise's preferences, GUI, try 125 % and 150 %. The window
     stays readable, without clipped or overlapping text.
+16. Tags, off: the window looks and searches as before, without a panel.
+17. Tags, on: checking "Tags" widens the window with the panel; "Hide panel"
+    and unchecking "Tags" make it narrow again, without an empty space.
+18. Tag search: type a tag, for example "compressor", then a second word. The
+    tag shows as a pill; clicking the pill removes it, and typing still goes
+    to the search.
+19. Panel: choose a plugin with the arrow keys, click in "New tag", type a
+    tag and press Enter. The pill appears, no plugin is inserted, and the
+    letters typed did not go to the search. Then type again: letters go to
+    the search. Change the main tag and a color.
+20. Tags are kept: close and open the window, then restart Renoise. The tags,
+    the main tag and the color are still there.

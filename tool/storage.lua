@@ -1,7 +1,8 @@
 --[[
   storage.lua
 
-  Reads and writes the user data file (usage counters, see core/usage.lua).
+  Reads and writes the user data file (settings and counters, see
+  core/usage.lua).
   Uses only io and os, so it can be tested outside of Renoise.
 
   The data file lives outside the tool bundle, in
@@ -139,9 +140,9 @@ function M.load()
   local moved = os.rename(M.path, backup)
   local warning = ("The data file could not be read (%s). "):format(tostring(err))
   if moved then
-    warning = warning .. "It was set aside as " .. backup .. " and the tool restarted from the catalog."
+    warning = warning .. "It was set aside as " .. backup .. " and the tool restarted with fresh data."
   else
-    warning = warning .. "The tool restarted from the catalog."
+    warning = warning .. "The tool restarted with fresh data."
   end
   return usage.new(), warning
 end

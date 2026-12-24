@@ -112,10 +112,14 @@ function song:insert_instrument_at(index)
   table.insert(self.instruments, index, new_instrument())
 end
 
+-- Folders as in Renoise, so that the data files are found as usual.
+local config = temp .. "vst-quick-search-smoke" .. separator
+local data_dir = config .. "com.glitch191.VstQuickSearch" .. separator
+local tags_dir = config .. "com.glitch191.PluginTags" .. separator
 local menu_entries, keybindings, statuses, prompts = {}, {}, {}, {}
 local prompt_answer = "Replace"
 local tool = {
-  bundle_path = temp .. "vst-quick-search-smoke" .. separator,
+  bundle_path = config .. table.concat({ "V3.5.5", "Scripts", "Tools", "com.glitch191.VstQuickSearch.xrnx", "" }, separator),
   app_new_document_observable = observable(),
   tool_finished_loading_observable = observable(),
 }
@@ -186,8 +190,11 @@ renoise = {
 --------------------------------------------------------------------------------
 -- Run
 
-os.execute((separator == "\\" and 'mkdir "%s" 2>nul' or 'mkdir -p "%s"'):format(tool.bundle_path))
-os.remove(tool.bundle_path .. "userdata.json")
+for _, dir in ipairs({ tool.bundle_path, data_dir, tags_dir }) do
+  os.execute((separator == "\\" and 'mkdir "%s" 2>nul' or 'mkdir -p "%s"'):format(dir))
+end
+os.remove(tags_dir .. "tags.json")
+os.remove(data_dir .. "userdata.json")
 
 dofile("tool/main.lua")
 tool.tool_finished_loading_observable.fire()
@@ -244,7 +251,8 @@ local function rows(d)
   local buttons = find_views(d.content, "button")
   local texts = find_views(d.content, "text")
   for _, button in ipairs(buttons) do
-    if button.text ~= "" then
+    -- Only the buttons of the list are aligned to the left.
+    if button.text ~= "" and button.align == "left" then
       out[#out + 1] = { name = button.text, selected = button.color == "selected_button_back" }
     end
   end
@@ -442,7 +450,7 @@ check(track.devices[#track.devices] == "Audio/Effects/Native/Delay", "native eff
 -- The last filter is remembered only with its option.
 do
   local function saved_text()
-    local file = io.open(tool.bundle_path .. "userdata.json", "rb")
+    local file = io.open(data_dir .. "userdata.json", "rb")
     local text = file and file:read("*a") or ""
     if file then
       file:close()
@@ -586,9 +594,133 @@ do
   key(d, "esc")
 end
 
+-- Tags: nothing visible until their option is on.
+do
+  local function button(text)
+    for _, view in ipairs(find_views(dialog.content, "button")) do
+      if view.visible ~= false and type(view.text) == "string" and view.text:find(text, 1, true) then
+        return view
+      end
+    end
+  end
+  local function panel()
+    for _, view in ipairs(find_views(dialog.content, "column")) do
+      if view.background == "group" and view.visible ~= nil then
+        return view
+      end
+    end
+  end
+  local function field(kind, index)
+    return find_views(panel(), kind)[index]
+  end
+  local function write_tags(text)
+    local file = io.open(tags_dir .. "tags.json", "wb")
+    file:write(text)
+    file:close()
+  end
+
+  d = open()
+  check(panel().visible == false and button("Hide panel") == nil, "no panel without the option")
+  type_text(d, "reverb")
+  check(#rows(d) == 0, "tags not searched without the option")
+  key(d, "del")
+
+  local tags_text = '{"version": 1, "tag_colors": {"night": "Blue"}, "plugins": '
+    .. '{"Effect|dark labs|black hall": {"custom_tags": ["night"]}}}'
+  write_tags(tags_text)
+  click_option(3)
+  check(panel().visible == true and button("Hide panel") ~= nil, "the option shows the panel")
+  -- The panel is next to the list, with the same height.
+  local function height(view)
+    if view.kind ~= "column" and view.kind ~= "row" then
+      return view.height or renoise.ViewBuilder.DEFAULT_CONTROL_HEIGHT
+    end
+    local total = 0
+    for i, child in ipairs(view.children) do
+      if view.kind == "row" then
+        total = math.max(total, height(child))
+      else
+        total = total + height(child) + (i > 1 and view.spacing or 0)
+      end
+    end
+    return total + 2 * (view.margin or 0)
+  end
+  local beside
+  for _, view in ipairs(find_views(d.content, "row")) do
+    if view.children[2] == panel() then
+      beside = view.children[1]
+    end
+  end
+  check(beside and #find_views(beside, "scrollbar") == 1, "the panel is next to the list")
+  check(beside and height(beside) == height(panel()), "the panel is as high as the list")
+
+  type_text(d, "reverb")
+  check(#rows(d) == 1 and rows(d)[1].name == "Black Hall", "search by tag")
+  check(button("reverb  x") ~= nil, "tag of the search shown as a pill")
+  check(button("night  x") and button("night  x").color[3] == 180, "tag and color of the tags file")
+
+  local textfit = require("core.textfit")
+  for _, kind in ipairs({ "button", "text" }) do
+    for _, view in ipairs(find_views(d.content, kind)) do
+      check(not view.width or textfit.width(view.text, view.font) <= view.width, "fits with tags: " .. view.text)
+    end
+  end
+
+  field("textfield", 1).notifier("Freeware")
+  check(button("freeware  x") ~= nil, "new tag added")
+  check(rows(d)[1].selected and rows(d)[1].name == "Black Hall", "the plugin stays selected")
+  button("reverb  x").notifier()
+  check(#rows(d) == 10, "clicking the pill removes it from the search")
+  type_text(d, "freeware")
+  check(#rows(d) == 1, "search by own tag")
+
+  field("popup", 3).notifier(2)
+  field("popup", 4).notifier(5)
+  check(button("freeware  x").color[1] == 78, "color changed")
+
+  local main_tag = field("popup", 1)
+  check(main_tag.items[main_tag.value] == "hall reverb", "default main tag shown")
+  for i, item in ipairs(main_tag.items) do
+    if item == "plate reverb" then
+      main_tag.notifier(i)
+      break
+    end
+  end
+  check(main_tag.items[main_tag.value] == "plate reverb", "main tag replaced")
+
+  button("night  x").notifier()
+  check(button("night  x") == nil, "tag removed")
+  local file = io.open(tags_dir .. "tags.json", "rb")
+  local text = file:read("*a")
+  file:close()
+  check(text:find("freeware", 1, true) and text:find("plate reverb", 1, true)
+    and not text:find('"night"\n', 1, true), "changes saved in the tags file")
+
+  button("Hide panel").notifier()
+  check(panel().visible == false and #rows(d) == 1, "panel hidden, tags still searched")
+  key(d, "esc")
+  d = open()
+  check(panel().visible == false and button("Show panel") ~= nil, "the hidden panel is remembered")
+  button("Show panel").notifier()
+  check(panel().visible == true, "panel shown again")
+  type_text(d, "no such plugin")
+  check(#rows(d) == 0 and field("textfield", 1).active == false, "empty panel without a result")
+  key(d, "esc")
+
+  -- The tags file is read again at each opening.
+  write_tags((tags_text:gsub("night", "live set")))
+  d = open()
+  type_text(d, "live set")
+  check(#rows(d) == 1, "tags read again")
+  os.remove(tags_dir .. "tags.json")
+  click_option(3)
+  check(panel().visible == false and button("Show panel") == nil, "option turned off: no panel")
+  key(d, "esc")
+end
+
 -- Usage counters were saved.
 do
-  local file = io.open(tool.bundle_path .. "userdata.json", "rb")
+  local file = io.open(data_dir .. "userdata.json", "rb")
   local text = file and file:read("*a") or ""
   if file then
     file:close()
@@ -597,6 +729,6 @@ do
   check(text:find('"include_native": true', 1, true), "options saved")
 end
 
-os.remove(tool.bundle_path .. "userdata.json")
+os.remove(data_dir .. "userdata.json")
 print(failures == 0 and "smoke test passed" or (failures .. " smoke checks failed"))
 os.exit(failures == 0 and 0 or 1)

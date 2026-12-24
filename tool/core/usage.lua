@@ -7,7 +7,8 @@
 
     {
       version = 2,
-      settings = { include_native = true, remember_filter = false },
+      settings = { include_native = true, remember_filter = false,
+                   tags = false, tag_panel = true },
       last_filter = "all",
       usage = { [record key] = { count = 3, last = "2026-12-15 21:04:11" } },
     }
@@ -19,7 +20,7 @@ local M = {}
 M.DATA_VERSION = 2
 
 -- On/off settings and their default value.
-M.DEFAULTS = { include_native = true, remember_filter = false }
+M.DEFAULTS = { include_native = true, remember_filter = false, tags = false, tag_panel = true }
 
 function M.new()
   local settings = {}

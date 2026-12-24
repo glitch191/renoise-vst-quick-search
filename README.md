@@ -41,6 +41,8 @@ keys and press Enter:
   instruments. Ctrl+Enter does not, so the search keeps the keyboard.
 - The native Renoise effects (Delay, Bus Compressor, EQ 10...) are included
   in the search; a check box leaves them out.
+- Optional [tags](#tags), off by default: type "wavetable" or "spring reverb"
+  to find plugins by what they are, and add your own tags with colors.
 - VST and VST3 builds of the same plugin are listed once (VST3 preferred).
 - Ctrl + Z undoes an insertion.
 
@@ -122,12 +124,42 @@ soon as a plugin really matches, similar names are left out.
 
 ### Options
 
-Two check boxes under the list, kept between sessions:
+Three check boxes under the list, kept between sessions:
 
 | Option | Default | Effect |
 | ------ | ------- | ------ |
 | Native Renoise effects | On | Lists the native Renoise effects too, with "Renoise" as their vendor. When off, Tab skips the native effects. |
 | Reopen with the last filter | Off | Opens the window with the filter last chosen with Tab, even after a restart of Renoise. When off, the window always opens with all plugins. |
+| Tags | Off | Adds tags to the search and shows the tag panel (see [Tags](#tags)). When off, the window and the search work without them. |
+
+### Tags
+
+Check **Tags** under the list to turn them on. Then:
+
+- A word, or a group of words, that is a tag becomes a pill under the
+  search: "fet compressor", "dusty delay" (a vendor and a tag),
+  "freeware synth". Every pill and every other word must match. Click a pill
+  to remove it. A plugin whose name contains the tag is listed too.
+  "favorites" lists your Renoise favorites.
+- The panel on the right shows the tags of the plugin selected in the list
+  (choose it with the arrow keys: a click on a name inserts the plugin).
+  **Hide panel** folds it, and the tags stay in the search.
+
+| In the panel | Use |
+| ------------ | --- |
+| Main tag | What the plugin is. Known plugins have one by default; choose another one to replace it |
+| My tags | Your own tags, up to 9 per plugin, as colored pills. Click one to remove it |
+| New tag | Click in the field, type a tag and press Enter. Separate several tags with commas |
+| Existing | Add a tag from a list: the ones you already use first, then the default ones |
+| Color | Choose one of your tags of this plugin, then its color for every plugin |
+
+About 3400 effects and 690 instruments have a default main tag, and so do the
+native Renoise effects. For other plugins, the main tag is guessed from the
+name when possible. The default tags of instruments were written from general
+knowledge of the products and can contain mistakes: corrections are welcome in
+`tool/data/instrument_plugins.lua`.
+
+Your tags, main tags and tag colors are read again each time the window opens.
 
 ### Rescanning
 
@@ -148,9 +180,15 @@ in:
 | macOS   | `~/Library/Preferences/Renoise/com.glitch191.VstQuickSearch/userdata.json` (not tested) |
 | Linux   | `~/.config/Renoise/com.glitch191.VstQuickSearch/userdata.json` (not tested) |
 
-The file is outside the tool folder, so updating the tool or Renoise keeps
-it. If it is damaged, the tool sets it aside as
-`userdata.corrupt-<date>.json` and starts again.
+Your tags, main tags and tag colors have their own file, `tags.json`, in the
+`com.glitch191.PluginTags` folder next to that one. It is created with your
+first tag.
+
+Both files are outside the tool folder, so updating the tool or Renoise keeps
+them. If `userdata.json` is damaged, the tool sets it aside as
+`userdata.corrupt-<date>.json` and starts again. If `tags.json` is damaged, it
+is left as it is, a message appears in the status bar, and no tag can be saved
+until the file is repaired or removed.
 
 ## Development
 
@@ -162,15 +200,30 @@ tool/                    The tool itself; its content is the .xrnx file
   main.lua               Key bindings, menu entries, scanning, insertion
   quick.lua              Quick Search window
   devices.lua            Plugin lists, effect insertion, instrument loading
-  storage.lua            Usage counters file
+  storage.lua            Options and usage counters file
+  tag_file.lua           Tags file
   core/                  Pure Lua logic, no Renoise API (tested)
     rank.lua             Records and search
     typo.lua             Tolerance to typing mistakes (edit distance)
-    usage.lua            Usage counters
+    usage.lua            Options and usage counters
+    tags.lua             The user's own tags, colors and tag search
+    tagging.lua          Gives their tags to the plugins
+    tag_data.lua         The user's tags as stored in the tags file
+    library.lua          Default tag of a plugin
+    guess.lua            Guesses the tag of an unknown plugin from its name
     grouping.lua         Merges VST and VST3 builds
     names.lua            Name normalization, vendor and format detection
     textfit.lua          Shortens texts to the width of their view
     json.lua             JSON encoder and decoder
+  data/                  Data to edit by hand
+    tag_list.lua         Default tags of effects
+    tag_plugins.lua      Default tag of each known effect, by vendor
+    instrument_tags.lua  Default tags of instruments
+    instrument_plugins.lua  Default tag of each known instrument, by vendor
+    native_effects.lua   Default tags of the native Renoise effects
+    tag_types.lua        Broader tags ("compressor" for a "fet compressor")
+    keywords.lua, instrument_keywords.lua  Rules to guess a tag from a name
+    tag_colors.lua       Colors offered for the user's own tags
 tests/
   run.lua                Unit tests of the pure logic
   smoke.lua              Runs main.lua and quick.lua against a fake Renoise API
@@ -196,7 +249,7 @@ luajit tests/run.lua
 luajit tests/smoke.lua
 ```
 
-All plugin names used by the tests are made up. The smoke test imitates the
+Most plugin names used by the tests are made up. The smoke test imitates the
 Renoise API: it catches Lua errors but does not prove that the tool works in
 Renoise. The checks to do by hand are in
 [docs/manual-checklist.md](docs/manual-checklist.md).

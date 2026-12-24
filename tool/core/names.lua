@@ -3,7 +3,7 @@
 
   Pure Lua string helpers (no Renoise API calls): vendor splitting, plugin
   format detection, name normalization used to match installed plugins with
-  catalog entries, and text folding used by the search.
+  tag library entries, and text folding used by the search.
 ]]
 
 local M = {}
@@ -81,7 +81,7 @@ end
 
 --[[
   Normalized plugin name, used as the matching key between an installed
-  plugin and a catalog entry. Removes what varies between builds of the
+  plugin and a tag library entry. Removes what varies between builds of the
   same plugin: letter case, accents, channel layout ("(Stereo)", "Mono"),
   format markers ("VST3", "x64") and a trailing version ("2", "v2").
 

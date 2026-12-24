@@ -8,6 +8,7 @@
 local names = require("core.names")
 local grouping = require("core.grouping")
 local typo = require("core.typo")
+local tags = require("core.tags")
 
 local M = {}
 
@@ -41,7 +42,8 @@ end
 
   usage: { [key] = { count, last } } (see core/usage.lua), may be nil.
   Each record: { key, name, vendor, kind, path, paths, format,
-  is_favorite, use_count, last_used, haystack, starts }.
+  is_favorite, use_count, last_used, haystack, starts, plugin_id }.
+  core/tagging.lua adds the tags.
 ]]
 function M.build(effect_infos, instrument_infos, usage, preferred_format, options)
   usage = usage or {}
@@ -54,6 +56,7 @@ function M.build(effect_infos, instrument_infos, usage, preferred_format, option
         if is_native(info.path) then
           local name = names.trim(info.name)
           plugins[#plugins + 1] = {
+            id = names.plugin_id(M.NATIVE_VENDOR, name),
             key = "native|" .. names.fold(name),
             name = name,
             vendor = M.NATIVE_VENDOR,
@@ -75,6 +78,7 @@ function M.build(effect_infos, instrument_infos, usage, preferred_format, option
       local used = usage[key]
       records[#records + 1] = {
         key = key,
+        plugin_id = plugin.id,
         name = plugin.name,
         vendor = plugin.vendor,
         kind = kind,
@@ -199,14 +203,21 @@ local function starts_a_word(name, letter)
   return name:sub(1, 1) == letter or name:find("[%s%-_%(]" .. letter:gsub("%p", "%%%0")) ~= nil
 end
 
+-- Whether a word is in the vendor, the kind or, in a search with tags, the
+-- tags of a record.
+local function mentioned(record, token, with_tags)
+  return record.haystack:find(token, 1, true) ~= nil
+    or (with_tags and record.tag_text:find(token, 1, true) ~= nil)
+end
+
 -- How a record matches the query words without any mistake: "clear" when
 -- every word is really there, "loose" when some are only letters in order,
 -- nil when a word is missing.
-local function match(record, name, tokens)
+local function match(record, name, tokens, with_tags)
   local result = "clear"
   for _, token in ipairs(tokens) do
     local score = name_score(name, token)
-    if not (score and score >= CLEAR) and not record.haystack:find(token, 1, true) then
+    if not (score and score >= CLEAR) and not mentioned(record, token, with_tags) then
       if not score then
         return nil
       end
@@ -219,18 +230,24 @@ end
 -- Total cost of the query words for a record, typing mistakes allowed (see
 -- core/typo.lua), or nil when a word has too many mistakes. The second
 -- result tells whether a mistake was needed.
-local function typo_cost(record, name, tokens)
+local function typo_cost(record, name, tokens, with_tags)
   local total, mistaken = 0, false
   for _, token in ipairs(tokens) do
     local score = name_score(name, token)
     local cost
-    if (score and score >= CLEAR) or record.haystack:find(token, 1, true) then
+    if (score and score >= CLEAR) or mentioned(record, token, with_tags) then
       cost = 0
     else
       if score then
         cost = starts_a_word(name, token:sub(1, 1)) and ABBREVIATION_COST or SCATTERED_COST
       end
       local distance = typo.distance(token, record.starts)
+      if with_tags then
+        local in_tags = typo.distance(token, record.tag_starts)
+        if in_tags and in_tags < (distance or math.huge) then
+          distance = in_tags
+        end
+      end
       if distance and distance < (cost or math.huge) then
         cost = distance
         mistaken = true
@@ -257,15 +274,41 @@ end
   The order is always alphanumeric (see M.less), so the list stays
   predictable. When typing mistakes were needed, the second result is the
   position of the closest record in the list; otherwise it is nil.
+
+  known: tags in use (see tags.known), for a search with tags; nil searches
+  without them. A word or group of words that is a tag must then be a tag of
+  the record, or start a word of its name. The third result is the parts of
+  the query (see tags.parse), nil without tags.
 ]]
-function M.rank(records, query, limit, kind)
-  local tokens = M.tokens(query or "")
+function M.rank(records, query, limit, kind, known)
+  local tokens, required, parts = M.tokens(query or ""), {}, nil
+  if known then
+    tokens = {}
+    parts = tags.parse(query, known)
+    for _, part in ipairs(parts) do
+      if part.tag then
+        required[#required + 1] = part.tag
+      else
+        tokens[#tokens + 1] = part.word
+      end
+    end
+  end
+  local with_tags = known ~= nil
+
+  local function has_required(record)
+    for _, tag in ipairs(required) do
+      if not tags.matches(record, tag) then
+        return false
+      end
+    end
+    return true
+  end
   local candidates, matched, clear = {}, {}, #tokens == 0
 
   for _, record in ipairs(records) do
-    if in_filter(record, kind) then
+    if in_filter(record, kind) and has_required(record) then
       local name = names.fold(record.name)
-      local how = match(record, name, tokens)
+      local how = match(record, name, tokens, with_tags)
       clear = clear or how == "clear"
       candidates[#candidates + 1] = { record = record, name = name }
       if how then
@@ -278,7 +321,7 @@ function M.rank(records, query, limit, kind)
   if not clear then
     matched = {}
     for _, candidate in ipairs(candidates) do
-      local cost, needed = typo_cost(candidate.record, candidate.name, tokens)
+      local cost, needed = typo_cost(candidate.record, candidate.name, tokens, with_tags)
       if cost then
         matched[#matched + 1] = candidate.record
         costs[candidate.record] = cost
@@ -296,7 +339,7 @@ function M.rank(records, query, limit, kind)
       closest = i
     end
   end
-  return result, closest
+  return result, closest, parts
 end
 
 return M

@@ -4,7 +4,7 @@
 
     luajit tests/run.lua
 
-  All plugin names used here are made up for the tests.
+  Plugin names used here are made up, except a few that check the tag library.
 ]]
 
 package.path = "tool/?.lua;" .. package.path
@@ -339,6 +339,163 @@ do
 end
 
 --------------------------------------------------------------------------------
+-- tags: data files
+
+local tags = require("core.tags")
+local tagging = require("core.tagging")
+local guess = require("core.guess")
+local library, library_problems = tagging.load()
+
+do
+  equal(table.concat(library_problems, "; "), "", "the tag library has no contradiction")
+  local categories = library.types
+  for _, kind in ipairs({ "Effect", "Instrument" }) do
+    local lib = library[kind]
+    for tag, entry in pairs(lib.index.tags) do
+      check(categories[entry.category] ~= nil, "category of " .. tag)
+      equal(tags.clean(tag)[1], tag, "tag written as a clean tag: " .. tag)
+    end
+    for _, rule in ipairs(lib.keywords.rules) do
+      check(categories[rule.category] ~= nil, "category of a rule: " .. rule.category)
+    end
+    for category, list in pairs(lib.keywords.finer) do
+      check(categories[category] ~= nil, "finer category: " .. category)
+      for _, pair in ipairs(list) do
+        check(lib.index.tags[pair[2]] ~= nil, "guessed tag exists: " .. pair[2])
+      end
+    end
+  end
+  equal(guess.from_name("Dusty Tape Echo", library.Effect.keywords).tag, "tape delay", "effect guessed")
+  equal(guess.from_name("Old Upright Piano", library.Instrument.keywords).tag, "piano", "instrument guessed")
+  equal(guess.from_name("Zorblax", library.Instrument.keywords), nil, "nothing guessed")
+end
+
+--------------------------------------------------------------------------------
+-- tags: records and search
+
+do
+  local function build(data)
+    local records = rank.build({
+      info("Audio/Effects/Native/mpReverb 2", "mpReverb 2"),
+      info("Audio/Effects/VST3/1", "FabFilter: Pro-Q 3"),
+      info("Audio/Effects/VST3/2", "Dusty Labs: Tape Echo (Mono)"),
+      info("Audio/Effects/VST3/3", "Dusty Labs: Tape Echo (Stereo)"),
+      info("Audio/Effects/VST3/4", "Dusty Labs: Megalimiter Zed"),
+      info("Audio/Effects/VST3/5", "Dusty Labs: Zorblax", true),
+    }, {
+      info("Audio/Generators/VST3/6", "Xfer Records: Serum 2"),
+      info("Audio/Generators/VST3/7", "Dusty Labs: Upright Piano"),
+    }, {}, nil, { include_native = true })
+    tagging.apply(records, data, library)
+    local by_name = {}
+    for _, record in ipairs(records) do
+      by_name[record.name] = record
+    end
+    return records, by_name
+  end
+  local function found(records, query)
+    local list, closest, parts = rank.rank(records, query, nil, nil, tags.known(records))
+    local out = {}
+    for i, record in ipairs(list) do
+      out[i] = record.name
+    end
+    return table.concat(out, "|"), closest, parts
+  end
+
+  local tag_data = require("core.tag_data")
+  local data = tag_data.new()
+  check(usage.new().settings.tags == false, "tags are off by default")
+  local records, by_name = build(data)
+  equal(by_name["mpReverb 2"].tag, "algorithmic reverb", "native effect tagged")
+  equal(by_name["Pro-Q 3"].types[2], "eq", "broader tag of the category")
+  equal(by_name["Serum 2"].tag, "wavetable synth", "instrument tagged")
+  equal(by_name["Upright Piano"].tag, "piano", "unknown instrument tagged from its name")
+  equal(by_name["Zorblax"].tag, "", "no tag for an unknown name")
+
+  equal(found(records, "synth"), "Serum 2", "search by a broad tag")
+  equal(found(records, "wavetable"), "Serum 2", "part of a tag")
+  equal(found(records, "synht"), "Serum 2", "typing mistake in a tag")
+  equal(found(records, "dusty delay"), "Tape Echo (Mono)|Tape Echo (Stereo)", "vendor and tag")
+  equal(found(records, "favorites"), "Zorblax", "favorites")
+  equal(found(records, "limiter"), "Megalimiter Zed", "a name that contains a tag is not hidden")
+  check(rank.rank(records, "wavetable")[1] == nil, "tags are not searched when they are off")
+  equal(found(records, ""), "Megalimiter Zed|mpReverb 2|Pro-Q 3|Serum 2|Tape Echo (Mono)|Tape Echo (Stereo)|Upright Piano|Zorblax",
+    "everything in alphanumeric order")
+
+  -- The user's own tags, shared by the channel layouts of a plugin.
+  tag_data.add_tags(data, by_name["Tape Echo (Mono)"].tag_key, { "Live Set", "freeware" })
+  records, by_name = build(data)
+  equal(table.concat(by_name["Tape Echo (Stereo)"].custom_tags, ","), "live set,freeware", "own tags on all layouts")
+  local text, _, parts = found(records, "live set delay")
+  equal(text, "Tape Echo (Mono)|Tape Echo (Stereo)", "own tag of two words and default tag")
+  equal(#parts, 2, "two pills")
+  check(parts[1].custom and not parts[2].custom, "own tag told from a default one")
+  equal(tags.without(parts, 1), "delay", "pill removed from the search")
+
+  -- Main tag: replaced, removed, back to the default.
+  tag_data.set_main_tag(data, by_name["Zorblax"].tag_key, "plate reverb")
+  records, by_name = build(data)
+  equal(found(records, "reverb"), "mpReverb 2|Zorblax", "main tag chosen by the user, with its broader tag")
+  tag_data.set_main_tag(data, by_name["Zorblax"].tag_key, nil)
+  equal(data.plugins[by_name["Zorblax"].tag_key], nil, "default main tag: nothing stored")
+  tag_data.set_main_tag(data, by_name["Serum 2"].tag_key, "")
+  records, by_name = build(data)
+  equal(by_name["Serum 2"].tag, "", "main tag removed")
+
+  -- Stored data: format, colors, cleaning.
+  local key = by_name["Tape Echo (Mono)"].tag_key
+  equal(key, "Effect|dusty labs|tape echo", "key of a plugin in the tags file")
+  tag_data.set_color(data, "Freeware", "Blue")
+  data = tag_data.sanitize(json.decode(json.encode(data)))
+  equal(data.tag_colors.freeware, "Blue", "color kept after saving and loading")
+  equal(data.plugins[by_name["Serum 2"].tag_key].tag, "", "removed main tag kept after saving and loading")
+  tag_data.remove_tag(data, key, "LIVE SET")
+  equal(table.concat(data.plugins[key].custom_tags, ","), "freeware", "tag removed")
+  tag_data.remove_tag(data, key, "freeware")
+  equal(data.plugins[key], nil, "entry without any tag dropped")
+  tag_data.set_color(data, "freeware", nil)
+  equal(next(data.tag_colors), nil, "color back to automatic")
+  equal(tag_data.sanitize("text"), nil, "not an object")
+  equal(tag_data.sanitize({ version = 2 }), nil, "newer version refused")
+  local odd = tag_data.sanitize({ version = 1, tag_colors = { a = "Beige" },
+    plugins = { a = 3, b = { custom_tags = "x", tag = 4 }, c = { custom_tags = { 1, "ok" } } } })
+  equal(odd.plugins.b, nil, "wrong tags dropped")
+  equal(odd.plugins.c.custom_tags[1], "ok", "valid tag kept")
+  equal(odd.tag_colors.a, nil, "unknown color dropped")
+
+  -- The tags file: changes made elsewhere are never lost.
+  local tag_file = require("tag_file")
+  local separator = package.config:sub(1, 1)
+  local dir = (os.getenv("TEMP") or os.getenv("TMPDIR") or ".") .. separator
+  tag_file.init("", dir)
+  equal(tag_file.path, dir .. "tags.json", "fallback folder")
+  tag_file.path = dir .. "vst-quick-search-test-tags.json"
+  os.remove(tag_file.path)
+  equal(next(tag_file.load().plugins), nil, "missing file: no tags")
+  local function write(text)
+    local file = io.open(tag_file.path, "wb")
+    file:write(text)
+    file:close()
+  end
+  local function read()
+    local file = io.open(tag_file.path, "rb")
+    local text = file:read("*a")
+    file:close()
+    return text
+  end
+  write('{"version": 1, "plugins": {"Effect|a|b": {"custom_tags": ["elsewhere"]}}, "tag_colors": {}}')
+  local updated = tag_file.update(function(d) tag_data.add_tags(d, "Effect|a|b", "here") end)
+  equal(table.concat(updated.plugins["Effect|a|b"].custom_tags, ","), "elsewhere,here", "change made on the latest file")
+  equal(json.encode(tag_file.load()), json.encode(updated), "change written")
+  for _, text in ipairs({ "{ broken", '{"version": 99}' }) do
+    write(text)
+    equal(tag_file.update(function() end), nil, "unusable file refused")
+    equal(read(), text, "unusable file left as it is")
+  end
+  os.remove(tag_file.path)
+end
+
+--------------------------------------------------------------------------------
 -- performance: ranking 1000 records
 
 do
@@ -361,6 +518,18 @@ do
   per_run_ms = (os.clock() - started) * 1000 / 10
   check(per_run_ms < 50, ("1000 records with typing mistakes takes %.2f ms"):format(per_run_ms))
   print(("1000 records with typing mistakes: %.2f ms"):format(per_run_ms))
+
+  started = os.clock()
+  tagging.apply(big, require("core.tag_data").new(), library)
+  local known = tags.known(big)
+  print(("Tags given to 1000 records: %.2f ms"):format((os.clock() - started) * 1000))
+  started = os.clock()
+  for _ = 1, 10 do
+    rank.rank(big, "plguni compresor", nil, nil, known)
+  end
+  per_run_ms = (os.clock() - started) * 1000 / 10
+  print(("The same with tags: %.2f ms"):format(per_run_ms))
+  check(per_run_ms < 50, ("1000 records with tags takes %.2f ms"):format(per_run_ms))
 end
 
 print(("%d passed, %d failed"):format(passed, failed))
