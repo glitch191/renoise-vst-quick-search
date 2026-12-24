@@ -49,7 +49,7 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     stays readable, without clipped or overlapping text.
 16. Tags, off: the window looks and searches as before, without a panel.
 17. Tags, on: checking "Tags" widens the window with the panel; "Hide panel"
-    and unchecking "Tags" make it narrow again, without an empty space.
+    and unchecking "Tags" make it narrow again, without an empty space. The height does not change.
 18. Tag search: type a tag, for example "compressor", then a second word. The
     tag shows as a pill; clicking the pill removes it, and typing still goes
     to the search.
@@ -59,3 +59,15 @@ scripting terminal (start Renoise with the `--scripting-dev` argument, then
     the search. Change the main tag and a color.
 20. Tags are kept: close and open the window, then restart Renoise. The tags,
     the main tag and the color are still there.
+21. Descriptions: the column shows a short text; the mouse over a shortened one
+    shows it whole. Unchecking "Kind", "Vendor" or "Description" hides the
+    column and makes the window narrower, without an empty space.
+22. Column widths: over the line at the right edge of a column header, the mouse
+    cursor changes. Dragging makes the column wider and narrower, the rows
+    follow and stay aligned, also when the mouse leaves the header while
+    dragging. Double-click the line: default width. Close and open the window,
+    then restart Renoise: the widths and the hidden columns are kept.
+23. Own descriptions: double-click a description. A text field takes its place
+    with the keyboard focus. Type and press Enter: the text is shown, no plugin
+    is inserted, and typing goes to the search again. Esc changes nothing; an
+    empty text brings the default back. The wheel still scrolls the list.

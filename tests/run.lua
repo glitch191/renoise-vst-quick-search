@@ -288,6 +288,20 @@ do
   equal(usage.sanitize({ version = 2, last_filter = "effects" }).last_filter, "effects", "last filter kept")
   equal(usage.sanitize({ version = 2, last_filter = 3 }).last_filter, "all", "wrong last filter dropped")
   equal(old.version, 2, "version 1 data is upgraded")
+  for _, setting in ipairs({ "kinds", "vendors", "descriptions" }) do
+    check(usage.new().settings[setting] == true, setting .. " shown by default")
+    check(usage.sanitize({ version = 2, settings = { [setting] = false } }).settings[setting] == false,
+      setting .. " stay hidden")
+  end
+  local widths = usage.sanitize({ version = 2,
+    column_widths = { name = 300.7, kind = 5, vendor = "x", description = 9999, other = 3 } }).column_widths
+  equal(widths.name, 300, "column width kept, as an integer")
+  equal(widths.kind, usage.MIN_COLUMN_WIDTH, "column not too narrow")
+  equal(widths.vendor, 150, "wrong width replaced by the default")
+  equal(widths.description, usage.MAX_COLUMN_WIDTH, "column not too wide")
+  equal(widths.other, nil, "unknown column dropped")
+  usage.new().column_widths.name = 1
+  equal(usage.new().column_widths.name, 240, "default widths not shared")
   check(usage.sanitize({ version = 2, settings = { include_native = "yes" } }).settings.include_native == true,
     "a non boolean option is dropped")
   check(usage.sanitize({ version = 1, settings = { open_editor = true } }).settings.open_editor == nil,
@@ -365,6 +379,14 @@ do
       end
     end
   end
+  for _, kind in ipairs({ "Effect", "Instrument" }) do
+    for tag, entry in pairs(library[kind].index.tags) do
+      check(type(entry.description) == "string" and #entry.description <= 120, "description of the tag " .. tag)
+    end
+    for _, rule in ipairs(library[kind].keywords.rules) do
+      check(library.type_descriptions[rule.category] ~= nil, "description of the category " .. rule.category)
+    end
+  end
   equal(guess.from_name("Dusty Tape Echo", library.Effect.keywords).tag, "tape delay", "effect guessed")
   equal(guess.from_name("Old Upright Piano", library.Instrument.keywords).tag, "piano", "instrument guessed")
   equal(guess.from_name("Zorblax", library.Instrument.keywords), nil, "nothing guessed")
@@ -411,6 +433,29 @@ do
   equal(by_name["Serum 2"].tag, "wavetable synth", "instrument tagged")
   equal(by_name["Upright Piano"].tag, "piano", "unknown instrument tagged from its name")
   equal(by_name["Zorblax"].tag, "", "no tag for an unknown name")
+
+  equal(by_name["Pro-Q 3"].description,
+    "Precise parametric EQ with dynamic bands and spectrum display. The surgical all-rounder.", "own description")
+  equal(by_name["mpReverb 2"].description, "Algorithmic reverb with more settings than Reverb.", "native effect described")
+  equal(by_name["Upright Piano"].description, "Acoustic piano.", "description of the main tag")
+  check(#by_name["Megalimiter Zed"].description > 0, "description of the category")
+  equal(by_name["Zorblax"].description, "", "no description for an unknown name")
+  check(rank.rank(records, "surgical")[1] == nil, "descriptions are not searched")
+
+  local echo_key = by_name["Tape Echo (Mono)"].tag_key
+  tagging.apply(records, data, library, { [echo_key] = "My echo" })
+  equal(by_name["Tape Echo (Stereo)"].description, "My echo", "own text on all layouts")
+  check(by_name["Tape Echo (Stereo)"].default_description:find("ape") ~= nil, "default description still known")
+  tagging.apply(records, data, library, {})
+  check(by_name["Tape Echo (Mono)"].description ~= "My echo", "back to the default description")
+  local describe = require("core.describe")
+  equal(describe.clean("  two\n lines "), "two lines", "description on one line")
+  local long = describe.clean(("\195\169"):rep(150))
+  check(#long <= 200 and #long % 2 == 0, "long text cut between two letters")
+  equal(usage.sanitize({ version = 2, descriptions = { a = " ok ", b = 3, c = " " } }).descriptions.a, "ok",
+    "own description kept")
+  equal(usage.sanitize({ version = 2, descriptions = { b = 3, c = " " } }).descriptions.c, nil,
+    "empty description dropped")
 
   equal(found(records, "synth"), "Serum 2", "search by a broad tag")
   equal(found(records, "wavetable"), "Serum 2", "part of a tag")

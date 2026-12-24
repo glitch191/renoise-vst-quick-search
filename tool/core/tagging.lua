@@ -1,8 +1,8 @@
 --[[
   tagging.lua
 
-  Pure Lua (no Renoise API calls): gives its tags to each record of
-  core/rank.lua, from two sources:
+  Pure Lua (no Renoise API calls): gives its tags and its description to
+  each record of core/rank.lua. The tags have two sources:
 
     - the default tags of the tag library, or a guess from the name;
     - the tags chosen by the user (see core/tag_data.lua), which win.
@@ -16,11 +16,15 @@
     custom_tags  the user's own tags
     tag_text     all of them folded, for the search
     tag_starts   the same for typing mistakes (see core/typo.lua)
+    description  what it does: the text written by the user, else the default
+    default_description  its own description, else the one of its main tag,
+                 else the one of its category, or ""
 ]]
 
 local names = require("core.names")
 local library = require("core.library")
 local guess = require("core.guess")
+local describe = require("core.describe")
 local tag_data = require("core.tag_data")
 local typo = require("core.typo")
 
@@ -40,8 +44,8 @@ end
 
 --[[
   Builds the tag library from the files of data/. Returns
-    { types, [kind] = { index, keywords, names } }
-  and the list of problems found (see library.build).
+    { types, type_descriptions, [kind] = { index, keywords, names, descriptions } }
+  and the list of problems found (see library.build and describe.build).
 ]]
 function M.load()
   local native = require("data.native_effects")
@@ -50,6 +54,10 @@ function M.load()
     append(require("data.tag_plugins"), native.plugins))
   local instruments, more = library.build(
     require("data.instrument_tags"), require("data.instrument_plugins"))
+  local effect_texts, texts_problems = describe.build(
+    append(require("data.descriptions"), native.descriptions))
+  local instrument_texts, texts_more = describe.build(require("data.instrument_descriptions"))
+  problems = append(append(problems, more), append(texts_problems, texts_more))
   local function sorted(list)
     local copy = append(list, {})
     table.sort(copy, names.less)
@@ -57,13 +65,16 @@ function M.load()
   end
   return {
     types = require("data.tag_types"),
+    type_descriptions = require("data.type_descriptions"),
     [EFFECT] = {
       index = effects, keywords = require("data.keywords"), names = sorted(effects.names),
+      descriptions = effect_texts,
     },
     [INSTRUMENT] = {
       index = instruments, keywords = require("data.instrument_keywords"), names = sorted(instruments.names),
+      descriptions = instrument_texts,
     },
-  }, append(problems, more)
+  }, problems
 end
 
 -- Default main tag of a plugin and its category, or "" and nil.
@@ -81,7 +92,8 @@ local function default_tag(lib, types, record)
 end
 
 -- Give their tags to all records (see above). data: see core/tag_data.lua.
-function M.apply(records, data, lib)
+-- descriptions: the ones written by the user, tag_key -> text (optional).
+function M.apply(records, data, lib, descriptions)
   -- Channel layouts of a plugin share the same default tag.
   local defaults = {}
   for _, record in ipairs(records) do
@@ -89,7 +101,8 @@ function M.apply(records, data, lib)
     local default = defaults[record.tag_key]
     if not default then
       local tag, category = default_tag(lib[record.kind], lib.types, record)
-      default = { tag = tag, category = category }
+      default = { tag = tag, category = category,
+        description = describe.find(lib[record.kind].descriptions, record.name, record.vendor) }
       defaults[record.tag_key] = default
     end
     local own = data.plugins[record.tag_key] or {}
@@ -100,6 +113,9 @@ function M.apply(records, data, lib)
     -- A tag chosen by the user has the category it has in the library.
     local entry = lib[record.kind].index.tags[record.tag]
     local category = entry and entry.category or (record.tag == default.tag and default.category) or nil
+    record.default_description = default.description or (entry and entry.description)
+      or lib.type_descriptions[category] or ""
+    record.description = descriptions and descriptions[record.tag_key] or record.default_description
     record.types = {}
     if record.tag ~= "" then
       record.types[1] = record.tag

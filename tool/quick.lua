@@ -25,6 +25,11 @@
   shortened to the width of its view, and the selected row is shown with
   the theme's selected button color, never with a wider bold font.
 
+  The header above the list names the columns. Dragging the right edge of a
+  column changes its width, a double click on the edge gives it its default
+  width back. The widths are saved. Every column but the name can be hidden. A
+  double click on a description edits it in a text field shown in its place.
+
   Tags are optional and off at first. Their check box adds them to the
   search (words that are tags become pills under the search) and shows a
   panel on the right, with the tags of the selected plugin. The panel can
@@ -35,13 +40,30 @@ local rank = require("core.rank")
 local textfit = require("core.textfit")
 local names = require("core.names")
 local tags = require("core.tags")
+local usage = require("core.usage")
 
 local M = {}
 
 -- Sizes in Renoise view units (scaled by Renoise's own GUI scaling).
 local ROWS = 10
-local W_NAME, W_KIND, W_VENDOR = 240, 80, 150
-local W_TOTAL = W_NAME + W_KIND + W_VENDOR
+-- Width of the texts around the list.
+local W_TOTAL = 470
+-- Columns of the list, in order. Their widths are in the user data. The ones
+-- with a setting can be hidden, with a check box under the options.
+local COLUMNS = {
+  { id = "name", label = "Name" },
+  { id = "kind", label = "Kind", setting = "kinds", width = 40,
+    tooltip = "Show whether a plugin is an effect or an instrument" },
+  { id = "vendor", label = "Vendor", setting = "vendors", width = 50,
+    tooltip = "Show who makes each plugin" },
+  { id = "description", label = "Description", setting = "descriptions", width = 70,
+    tooltip = "Show what each plugin does, in a few words" },
+}
+-- The mark at the right edge of a column in the header, the distance at
+-- which the mouse catches it, and the smallest change of width drawn.
+local W_EDGE = 8
+local EDGE_REACH = 6
+local DRAG_STEP = 3
 local W_LABEL = 60
 local BUTTON_PADDING = 22
 local TEXT_PADDING = 4
@@ -83,6 +105,11 @@ local views, rows = {}, {}
 local state = { query = "", filter = 1, results = {}, selected = 1, offset = 0, added = {},
   parts = {}, color_tag = nil }
 local updating = false
+-- The column being resized: { id, x, width }, or nil.
+local drag = nil
+-- The description being edited: { record, row, text, focused }, or nil.
+local edit = nil
+local commit_edit, redraw
 -- Choices shown in the popups of the tag panel.
 local main_tag_items, own_tag_items = {}, {}
 
@@ -168,7 +195,6 @@ end
 -- The tags found in the search. All of them count, even when there are more
 -- than the pills can show.
 local function update_query_pills()
-  views.query_pill_row.visible = app.known_tags ~= nil
   local shown = 0
   state.pill_parts = {}
   for index, part in ipairs(state.parts) do
@@ -300,7 +326,203 @@ local function row_tooltip(record)
   return text
 end
 
-local function redraw()
+--------------------------------------------------------------------------------
+-- Columns
+
+local function column_shown(column)
+  return column.setting == nil or app.data.settings[column.setting] == true
+end
+
+local function draw_rows()
+  local widths = app.data.column_widths
+  for i = 1, ROWS do
+    local row = rows[i]
+    local record = state.results[state.offset + i]
+    row.name.active = record ~= nil
+    row.name.color = (record and (state.offset + i) == state.selected) and "selected_button_back" or "button_back"
+    if record then
+      set_fitted(row.name, record.name, widths.name - BUTTON_PADDING, row_tooltip(record))
+      set_fitted(row.kind, record.kind, widths.kind - TEXT_PADDING)
+      set_fitted(row.vendor, record.vendor, widths.vendor - TEXT_PADDING)
+      local description = record.description or ""
+      row.description.style = description == "" and "disabled" or "normal"
+      set_fitted(row.description, description == "" and "No description" or description,
+        widths.description - TEXT_PADDING)
+    else
+      for _, column in ipairs(COLUMNS) do
+        row[column.id].text = ""
+        row[column.id].tooltip = ""
+      end
+    end
+  end
+end
+
+-- Give their widths to the header and the rows.
+local function apply_columns()
+  for _, column in ipairs(COLUMNS) do
+    local width, shown = app.data.column_widths[column.id], column_shown(column)
+    -- A view is never narrower than its text: empty it first.
+    local label = views.header[column.id]
+    label.text = ""
+    label.width = width - W_EDGE
+    set_fitted(label, column.label, width - W_EDGE - TEXT_PADDING, label.tooltip)
+    views.header_cells[column.id].visible = shown
+    for i = 1, ROWS do
+      local cell = rows[i][column.id]
+      cell.text = ""
+      cell.width = width
+      cell.visible = shown
+    end
+  end
+end
+
+-- The column whose right edge is at a horizontal position in the header.
+local function column_at(x)
+  local edge = 0
+  for _, column in ipairs(COLUMNS) do
+    if column_shown(column) then
+      edge = edge + app.data.column_widths[column.id]
+      if math.abs(x - (edge - W_EDGE / 2)) <= EDGE_REACH then
+        return column
+      end
+      edge = edge + renoise.ViewBuilder.DEFAULT_CONTROL_SPACING
+    end
+  end
+  return nil
+end
+
+--------------------------------------------------------------------------------
+-- Editing a description
+
+local check_edit
+
+-- Leave the text field and save its text when it was changed.
+local function finish_edit(text)
+  if not edit then
+    return
+  end
+  local done = edit
+  edit = nil
+  local idle = renoise.tool().app_idle_observable
+  if idle:has_notifier(check_edit) then
+    idle:remove_notifier(check_edit)
+  end
+  rows[done.row].editor.visible = false
+  rows[done.row].description.visible = column_shown(COLUMNS[4])
+  if text ~= done.text then
+    app.set_description(done.record, text)
+  end
+end
+
+-- Save what is being typed, before anything else changes the list. Leaving
+-- the edit mode calls the notifier of the field when its text was changed.
+commit_edit = function()
+  if edit then
+    local editor = rows[edit.row].editor
+    editor.edit_mode = false
+    finish_edit(editor.value)
+  end
+end
+
+-- Runs on idle, only while a description is edited: gives the focus to the
+-- field once the double click is over, then notices the end of the editing,
+-- which has no notification when the text was not changed (Esc).
+check_edit = function()
+  if not edit then
+    return
+  end
+  local editor = rows[edit.row].editor
+  if not edit.focused then
+    edit.focused = true
+    editor.edit_mode = true
+  elseif not editor.edit_mode or not (dialog and dialog.visible) then
+    finish_edit(editor.value)
+  end
+end
+
+local function start_edit(index)
+  commit_edit()
+  local record = state.results[state.offset + index]
+  if not record then
+    return
+  end
+  state.selected = state.offset + index
+  redraw()
+  local row = rows[index]
+  edit = { record = record, row = index, text = record.description, focused = false }
+  updating = true
+  row.editor.value = record.description
+  updating = false
+  row.editor.width = app.data.column_widths.description
+  row.description.visible = false
+  row.editor.visible = true
+  renoise.tool().app_idle_observable:add_notifier(check_edit)
+end
+
+-- The row whose description is at a position in the list, or nil.
+local function description_row_at(position)
+  if not column_shown(COLUMNS[4]) then
+    return nil
+  end
+  local VB, widths = renoise.ViewBuilder, app.data.column_widths
+  local left = 0
+  for _, column in ipairs(COLUMNS) do
+    if column.id ~= "description" and column_shown(column) then
+      left = left + widths[column.id] + VB.DEFAULT_CONTROL_SPACING
+    end
+  end
+  local index = math.floor(position.y / (VB.DEFAULT_CONTROL_HEIGHT + 1)) + 1
+  if position.x >= left and position.x <= left + widths.description and index >= 1 and index <= ROWS then
+    return index
+  end
+  return nil
+end
+
+--------------------------------------------------------------------------------
+-- Resizing the columns
+
+local function set_column_width(id, width)
+  width = usage.column_width(width)
+  if width ~= app.data.column_widths[id] then
+    app.data.column_widths[id] = width
+    apply_columns()
+    draw_rows()
+  end
+end
+
+-- Mouse events of the header. Positions are relative to the header, whose
+-- left edge does not move while a column is resized.
+local function on_header_mouse(event)
+  if event.type == "down" and event.button == "left" then
+    commit_edit()
+    local column = column_at(event.position.x)
+    if column then
+      drag = { id = column.id, x = event.position.x, width = app.data.column_widths[column.id] }
+      return nil
+    end
+  elseif event.type == "drag" and drag then
+    local width = drag.width + event.position.x - drag.x
+    if math.abs(width - app.data.column_widths[drag.id]) >= DRAG_STEP then
+      set_column_width(drag.id, width)
+    end
+    return nil
+  elseif event.type == "up" and drag then
+    drag = nil
+    app.save()
+    return nil
+  elseif event.type == "double" then
+    drag = nil
+    local column = column_at(event.position.x)
+    if column then
+      set_column_width(column.id, usage.COLUMN_WIDTHS[column.id])
+      app.save()
+      return nil
+    end
+  end
+  return event
+end
+
+redraw = function()
   clamp()
   update_scrollbar()
   set_fitted(views.query, state.query .. "_", W_TOTAL - W_LABEL - TEXT_PADDING, "", "big")
@@ -308,26 +530,7 @@ local function redraw()
   local current = state.results[state.selected]
   set_fitted(views.target, current and app.target_text(current.kind) or "", W_TOTAL - TEXT_PADDING)
 
-  for i = 1, ROWS do
-    local row = rows[i]
-    local record = state.results[state.offset + i]
-    if record then
-      local selected = (state.offset + i) == state.selected
-      row.name.active = true
-      row.name.color = selected and "selected_button_back" or "button_back"
-      set_fitted(row.name, record.name, W_NAME - BUTTON_PADDING, row_tooltip(record))
-      set_fitted(row.kind, record.kind, W_KIND - TEXT_PADDING)
-      set_fitted(row.vendor, record.vendor, W_VENDOR - TEXT_PADDING)
-    else
-      row.name.active = false
-      row.name.color = "button_back"
-      row.name.text = ""
-      row.name.tooltip = ""
-      row.kind.text = ""
-      row.vendor.text = ""
-      row.vendor.tooltip = ""
-    end
-  end
+  draw_rows()
   update_query_pills()
   update_panel()
 end
@@ -362,6 +565,7 @@ local function initial_filter()
 end
 
 local function update_results(keep_key)
+  commit_edit()
   if not filter_available(state.filter) then
     state.filter = 1
   end
@@ -402,6 +606,7 @@ end
 -- Scroll the list by delta rows (mouse wheel, scroll bar). The selection
 -- moves along only when it would leave the visible rows.
 local function scroll_to(offset)
+  commit_edit()
   local count = #state.results
   state.offset = math.max(0, math.min(offset, math.max(0, count - ROWS)))
   if state.selected <= state.offset then
@@ -417,6 +622,7 @@ local function drop_last_char(text)
 end
 
 local function key_handler(dlg, key)
+  commit_edit()
   local flags = key.modifier_flags or {}
   local plain = not (flags.control or flags.alt or flags.meta)
 
@@ -549,7 +755,7 @@ local function build_panel(vb)
   -- six lines and the pills leave.
   local line, gap = VB.DEFAULT_CONTROL_HEIGHT, VB.DEFAULT_CONTROL_SPACING
   local used = 6 * line + PILL_ROWS * line + (PILL_ROWS - 1) + 7 * gap
-  local filler = math.max(1, ROWS * (line + 1) - used)
+  local filler = math.max(1, (ROWS + 1) * (line + 1) - used)
 
   return vb:column {
     background = "group",
@@ -577,7 +783,8 @@ local function build_content()
   views.target = vb:text { text = "", width = W_TOTAL }
   views.scrollbar = vb:scrollbar {
     width = SCROLLBAR_WIDTH,
-    height = ROWS * (VB.DEFAULT_CONTROL_HEIGHT + 1),
+    -- As high as the header and the rows, with their spacing.
+    height = (ROWS + 1) * (VB.DEFAULT_CONTROL_HEIGHT + 1),
     min = 0, max = ROWS, pagestep = ROWS, step = 1, value = 0,
     notifier = function(value)
       if not updating then
@@ -586,10 +793,32 @@ local function build_content()
     end,
   }
 
+  views.header, views.header_cells = {}, {}
+  local header = vb:row {
+    spacing = VB.DEFAULT_CONTROL_SPACING,
+    mouse_events = { "down", "drag", "up", "double" },
+    mouse_handler = on_header_mouse,
+  }
+  for _, column in ipairs(COLUMNS) do
+    local width = app.data.column_widths[column.id]
+    views.header[column.id] = vb:text { text = "", style = "disabled", width = width - W_EDGE }
+    if column.id == "description" then
+      views.header[column.id].tooltip = "Double-click a description to edit it. An empty text brings the default one back."
+    end
+    views.header_cells[column.id] = vb:row {
+      views.header[column.id],
+      vb:text {
+        text = "|", style = "disabled", width = W_EDGE, cursor = "resize_horizontal",
+        tooltip = "Drag to change the width of the column. Double-click for the default width.",
+      },
+    }
+    header:add_child(views.header_cells[column.id])
+  end
+
   -- The list scrolls with the mouse wheel; clicks still reach the buttons.
   local list = vb:column {
     spacing = 1,
-    mouse_events = { "wheel" },
+    mouse_events = { "wheel", "double" },
     mouse_handler = function(event)
       if event.type == "wheel" then
         if event.direction == "up" then
@@ -598,6 +827,12 @@ local function build_content()
           scroll_to(state.offset + WHEEL_STEP)
         end
         return nil
+      elseif event.type == "double" then
+        local index = description_row_at(event.position)
+        if index and state.results[state.offset + index] then
+          start_edit(index)
+          return nil
+        end
       end
       return event
     end,
@@ -605,20 +840,32 @@ local function build_content()
   for i = 1, ROWS do
     local row = {}
     row.name = vb:button {
-      text = "", width = W_NAME, align = "left",
+      text = "", width = app.data.column_widths.name, align = "left",
       notifier = function()
         insert(state.results[state.offset + i])
       end,
     }
-    row.kind = vb:text { text = "", width = W_KIND }
-    row.vendor = vb:text { text = "", width = W_VENDOR }
+    for _, id in ipairs({ "kind", "vendor", "description" }) do
+      row[id] = vb:text { text = "", width = app.data.column_widths[id] }
+    end
+    row.editor = vb:textfield {
+      width = app.data.column_widths.description, visible = false,
+      notifier = function(value)
+        if not updating then
+          finish_edit(value)
+        end
+      end,
+    }
     rows[i] = row
-    list:add_child(vb:row { spacing = VB.DEFAULT_CONTROL_SPACING, row.name, row.kind, row.vendor })
+    list:add_child(vb:row { spacing = VB.DEFAULT_CONTROL_SPACING,
+      row.name, row.kind, row.vendor, row.description, row.editor })
   end
 
   views.query_pills = {}
+  -- Always there, even without tags: the window keeps the same height when
+  -- the tags are turned on or off.
   views.query_pill_row = vb:row {
-    spacing = VB.DEFAULT_CONTROL_SPACING, visible = false,
+    spacing = VB.DEFAULT_CONTROL_SPACING,
     vb:space { width = W_LABEL - VB.DEFAULT_CONTROL_SPACING, height = VB.DEFAULT_CONTROL_HEIGHT },
   }
   for i = 1, QUERY_PILLS do
@@ -645,16 +892,28 @@ local function build_content()
     end,
   }
 
-  local options = vb:row { spacing = VB.DEFAULT_CONTROL_SPACING }
-  for _, option in ipairs(OPTIONS) do
-    options:add_child(vb:checkbox {
+  local function add_check_box(row, option)
+    row:add_child(vb:checkbox {
       value = app.data.settings[option.setting],
       tooltip = option.tooltip,
       notifier = function(value)
         app.set_option(option.setting, value)
       end,
     })
-    options:add_child(vb:text { text = option.label, width = option.width, tooltip = option.tooltip })
+    row:add_child(vb:text { text = option.label, width = option.width, tooltip = option.tooltip })
+  end
+  local options = vb:row { spacing = VB.DEFAULT_CONTROL_SPACING }
+  for _, option in ipairs(OPTIONS) do
+    add_check_box(options, option)
+  end
+  local columns = vb:row {
+    spacing = VB.DEFAULT_CONTROL_SPACING,
+    vb:text { text = "Columns", width = W_LABEL },
+  }
+  for _, column in ipairs(COLUMNS) do
+    if column.setting then
+      add_check_box(columns, column)
+    end
   end
 
   options:add_child(views.panel_button)
@@ -672,12 +931,13 @@ local function build_content()
         background = "group",
         margin = VB.DEFAULT_CONTROL_MARGIN,
         spacing = VB.DEFAULT_CONTROL_SPACING,
-        list,
+        vb:column { spacing = 1, header, list },
         views.scrollbar,
       },
       views.panel,
     },
     options,
+    columns,
     vb:text {
       text = "Enter: insert. Ctrl+Enter: insert, stay open. Shift+Enter: new slot. Tab: filter.",
       style = "disabled",
@@ -693,6 +953,8 @@ end
 -- Called by the tool whenever the records change.
 local function on_records_changed()
   if is_open() then
+    commit_edit()
+    apply_columns()
     local current = state.results[state.selected]
     update_results(current and current.key)
   end
@@ -714,7 +976,9 @@ function M.show()
   state.query = ""
   state.filter = initial_filter()
   state.added = {}
+  drag, edit = nil, nil
   local content = build_content()
+  apply_columns()
   update_results()
   dialog = renoise.app():show_custom_dialog(app.name, content, key_handler)
 end

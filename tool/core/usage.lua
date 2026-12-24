@@ -8,11 +8,16 @@
     {
       version = 2,
       settings = { include_native = true, remember_filter = false,
-                   tags = false, tag_panel = true },
+                   tags = false, tag_panel = true,
+                   kinds = true, vendors = true, descriptions = true },
+      column_widths = { name = 240, kind = 80, vendor = 150, description = 300 },
+      descriptions = { [tag key, see core/tagging.lua] = "My own text" },
       last_filter = "all",
       usage = { [record key] = { count = 3, last = "2026-12-15 21:04:11" } },
     }
 ]]
+
+local describe = require("core.describe")
 
 local M = {}
 
@@ -20,14 +25,30 @@ local M = {}
 M.DATA_VERSION = 2
 
 -- On/off settings and their default value.
-M.DEFAULTS = { include_native = true, remember_filter = false, tags = false, tag_panel = true }
+M.DEFAULTS = { include_native = true, remember_filter = false, tags = false, tag_panel = true,
+  -- Columns of the list that can be hidden.
+  kinds = true, vendors = true, descriptions = true }
+
+-- Widths of the columns of the list, and their limits.
+M.COLUMN_WIDTHS = { name = 240, kind = 80, vendor = 150, description = 300 }
+M.MIN_COLUMN_WIDTH, M.MAX_COLUMN_WIDTH = 40, 800
+
+-- A width within the limits, as an integer.
+function M.column_width(width)
+  return math.floor(math.max(M.MIN_COLUMN_WIDTH, math.min(M.MAX_COLUMN_WIDTH, width)))
+end
 
 function M.new()
   local settings = {}
   for key, value in pairs(M.DEFAULTS) do
     settings[key] = value
   end
-  return { version = M.DATA_VERSION, settings = settings, last_filter = "all", usage = {} }
+  local widths = {}
+  for column, width in pairs(M.COLUMN_WIDTHS) do
+    widths[column] = width
+  end
+  return { version = M.DATA_VERSION, settings = settings, column_widths = widths,
+    descriptions = {}, last_filter = "all", usage = {} }
 end
 
 -- A clean copy of decoded data, or nil and a message. Never raises.
@@ -45,6 +66,21 @@ function M.sanitize(data)
     for key in pairs(M.DEFAULTS) do
       if type(data.settings[key]) == "boolean" then
         clean.settings[key] = data.settings[key]
+      end
+    end
+  end
+  if type(data.column_widths) == "table" then
+    for column in pairs(M.COLUMN_WIDTHS) do
+      local width = data.column_widths[column]
+      if type(width) == "number" and width == width then
+        clean.column_widths[column] = M.column_width(width)
+      end
+    end
+  end
+  if type(data.descriptions) == "table" then
+    for key, text in pairs(data.descriptions) do
+      if type(key) == "string" and type(text) == "string" and describe.clean(text) ~= "" then
+        clean.descriptions[key] = describe.clean(text)
       end
     end
   end

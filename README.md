@@ -41,6 +41,8 @@ keys and press Enter:
   instruments. Ctrl+Enter does not, so the search keeps the keyboard.
 - The native Renoise effects (Delay, Bus Compressor, EQ 10...) are included
   in the search; a check box leaves them out.
+- A short description of each plugin, in its own column. The columns
+  can be hidden, and resized with the mouse (see [Columns](#columns)).
 - Optional [tags](#tags), off by default: type "wavetable" or "spring reverb"
   to find plugins by what they are, and add your own tags with colors.
 - VST and VST3 builds of the same plugin are listed once (VST3 preferred).
@@ -124,13 +126,33 @@ soon as a plugin really matches, similar names are left out.
 
 ### Options
 
-Three check boxes under the list, kept between sessions:
+Check boxes under the list, kept between sessions:
 
 | Option | Default | Effect |
 | ------ | ------- | ------ |
 | Native Renoise effects | On | Lists the native Renoise effects too, with "Renoise" as their vendor. When off, Tab skips the native effects. |
 | Reopen with the last filter | Off | Opens the window with the filter last chosen with Tab, even after a restart of Renoise. When off, the window always opens with all plugins. |
 | Tags | Off | Adds tags to the search and shows the tag panel (see [Tags](#tags)). When off, the window and the search work without them. |
+| Columns: Kind, Vendor, Description | On | Shows or hides each of these columns (see [Columns](#columns)). A hidden vendor or kind is still searched. |
+
+### Columns
+
+- **Show or hide**: use the **Columns** check boxes under the list. The name is
+  always shown.
+- **Width**: drag the right edge of a column, marked with a line in the
+  header. Double-click the edge to go back to the default width. The widths
+  are kept between sessions.
+- **Description**: what the plugin does, in a few words. When it does not fit,
+  move the mouse over it to read it whole.
+- **Your own descriptions**: double-click a description, type yours and press
+  Enter. Esc leaves it as it was. An empty text brings the default one back.
+  All channel layouts of a plugin (mono, stereo) share it.
+
+Many known plugins and all native effects have a description of their own. Others
+show the description of their main tag, or of the category guessed from their
+name; when nothing is known, the column says "No description". Descriptions are
+indicative and are not used by the search. To correct a
+default one, edit `tool/data/descriptions.lua` or `tool/data/instrument_descriptions.lua`.
 
 ### Tags
 
@@ -170,7 +192,7 @@ again when a song is loaded.
 
 ## Your data
 
-The tool stores its options, the last filter and usage counters (how many times and
+The tool stores its options, column widths, your descriptions, the last filter and usage counters (how many times and
 when each plugin was inserted; they do not change the order of the list),
 in:
 
@@ -210,6 +232,7 @@ tool/                    The tool itself; its content is the .xrnx file
     tagging.lua          Gives their tags to the plugins
     tag_data.lua         The user's tags as stored in the tags file
     library.lua          Default tag of a plugin
+    describe.lua         Short description of a plugin
     guess.lua            Guesses the tag of an unknown plugin from its name
     grouping.lua         Merges VST and VST3 builds
     names.lua            Name normalization, vendor and format detection
@@ -220,7 +243,10 @@ tool/                    The tool itself; its content is the .xrnx file
     tag_plugins.lua      Default tag of each known effect, by vendor
     instrument_tags.lua  Default tags of instruments
     instrument_plugins.lua  Default tag of each known instrument, by vendor
-    native_effects.lua   Default tags of the native Renoise effects
+    native_effects.lua   Tags and descriptions of the native Renoise effects
+    descriptions.lua     Short descriptions of known effects
+    instrument_descriptions.lua  Short descriptions of known instruments
+    type_descriptions.lua  Descriptions by category, when nothing else is known
     tag_types.lua        Broader tags ("compressor" for a "fet compressor")
     keywords.lua, instrument_keywords.lua  Rules to guess a tag from a name
     tag_colors.lua       Colors offered for the user's own tags
